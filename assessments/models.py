@@ -147,3 +147,97 @@ class Verdict(models.Model):
 
     def __str__(self):
         return f"{self.question} — {self.effective_status}"
+
+
+
+class InstitutionPolicy(models.Model):
+    title = models.CharField(max_length=255)  # e.g. "ICT Security Policy"
+    version_or_date = models.CharField(max_length=50, blank=True)
+
+    def __str__(self):
+        return self.title
+
+
+class InstitutionRequirement(models.Model):
+    """A specific, checkable clause extracted from an institution policy."""
+    policy = models.ForeignKey(InstitutionPolicy, on_delete=models.CASCADE, related_name="requirements")
+    clause_reference = models.CharField(max_length=50, blank=True)  # e.g. "2.7"
+    requirement_text = models.TextField()
+    related_questions = models.ManyToManyField(HECVATQuestion, blank=True, related_name="institution_requirements")
+    embedding = VectorField(dimensions=384, null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.policy.title} {self.clause_reference}"
+
+
+class Risk(models.Model):
+    CATEGORY_CHOICES = [
+        ("confidentiality", "Confidentiality"),
+        ("integrity", "Integrity"),
+        ("availability", "Availability"),
+        ("privacy", "Privacy"),
+        ("compliance", "Compliance"),
+        ("vendor", "Vendor Risk"),
+    ]
+
+    TREATMENT_CHOICES = [
+        ("accept", "Accept"),
+        ("mitigate", "Mitigate"),
+        ("transfer", "Transfer"),
+        ("avoid", "Avoid"),
+    ]
+
+    assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="risks")
+    source_verdicts = models.ManyToManyField(Verdict, blank=True, related_name="risks")
+
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES)
+    description = models.TextField()
+    cause = models.TextField(blank=True)
+    consequence = models.TextField(blank=True)
+
+    # Inherent risk (before controls) — reuses the same matrix as Assessment.
+    likelihood = models.CharField(max_length=20, choices=LIKELIHOOD_LEVELS)
+    impact = models.CharField(max_length=20, choices=IMPACT_LEVELS)
+
+    controls = models.TextField(blank=True)  # existing/recommended controls
+    treatment = models.CharField(max_length=20, choices=TREATMENT_CHOICES, blank=True)
+
+    # Residual risk (after controls/treatment applied).
+    residual_likelihood = models.CharField(max_length=20, choices=LIKELIHOOD_LEVELS, blank=True)
+    residual_impact = models.CharField(max_length=20, choices=IMPACT_LEVELS, blank=True)
+
+    @property
+    def rating(self):
+        return RISK_RATING_LABELS.get(compute_risk_rating(self.impact, self.likelihood), "")
+
+    @property
+    def residual_rating(self):
+        if self.residual_impact and self.residual_likelihood:
+            return RISK_RATING_LABELS.get(
+                compute_risk_rating(self.residual_impact, self.residual_likelihood), ""
+            )
+        return ""
+
+    def __str__(self):
+        return f"{self.assessment.vendor.name} — {self.get_category_display()}: {self.description[:50]}"
+
+
+class ClarifyingQuestion(models.Model):
+    STATUS_CHOICES = [
+        ("open", "Open"),
+        ("answered", "Answered"),
+    ]
+
+    assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="clarifying_questions")
+    triggered_by_verdict = models.ForeignKey(
+        Verdict, on_delete=models.SET_NULL, null=True, blank=True, related_name="clarifying_questions"
+    )
+
+    question_text = models.TextField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="open")
+    user_answer = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.assessment.vendor.name} — {self.question_text[:60]}"

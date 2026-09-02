@@ -122,18 +122,28 @@ class EvidenceChunk(models.Model):
 
 
 class Verdict(models.Model):
-    VERDICT_CHOICES = [
-        ("answered", "Answered"),
-        ("partial", "Partially Answered"),
-        ("gap", "Gap"),
+    COMPLIANCE_CHOICES = [
+        ("compliant", "Compliant"),
+        ("non_compliant", "Non-Compliant"),
+        ("not_applicable", "N/A"),
+        ("qualitative", "Qualitative (not scored)"),
     ]
 
     assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="verdicts")
     question = models.ForeignKey(HECVATQuestion, on_delete=models.CASCADE)
-    status = models.CharField(max_length=20, choices=VERDICT_CHOICES)
+
+    vendor_answer = models.CharField(max_length=255, blank=True)
+    compliance_status = models.CharField(max_length=20, choices=COMPLIANCE_CHOICES)
+    compliant_override = models.CharField(max_length=20, choices=COMPLIANCE_CHOICES, blank=True)
+    weight_override = models.IntegerField(null=True, blank=True)
+
     confidence = models.FloatField(null=True, blank=True)
     justification = models.TextField(blank=True)
     cited_chunk = models.ForeignKey(EvidenceChunk, on_delete=models.SET_NULL, null=True, blank=True)
 
+    @property
+    def effective_status(self):
+        return self.compliant_override or self.compliance_status
+
     def __str__(self):
-        return f"{self.question} — {self.status}"
+        return f"{self.question} — {self.effective_status}"

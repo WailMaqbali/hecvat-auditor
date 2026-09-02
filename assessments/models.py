@@ -129,16 +129,27 @@ class Verdict(models.Model):
         ("qualitative", "Qualitative (not scored)"),
     ]
 
+    IMPORTANCE_CHOICES = [
+        ("minor", "Minor Importance"),
+        ("standard", "Standard Importance"),
+        ("critical", "Critical Importance"),
+    ]
+
     assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="verdicts")
     question = models.ForeignKey(HECVATQuestion, on_delete=models.CASCADE)
 
     vendor_answer = models.CharField(max_length=255, blank=True)
+    additional_information = models.TextField(blank=True)  # vendor's narrative elaboration
+
     compliance_status = models.CharField(max_length=20, choices=COMPLIANCE_CHOICES)
     compliant_override = models.CharField(max_length=20, choices=COMPLIANCE_CHOICES, blank=True)
-    weight_override = models.IntegerField(null=True, blank=True)
+
+    importance_override = models.CharField(max_length=10, choices=IMPORTANCE_CHOICES, blank=True)
+    non_negotiable = models.BooleanField(default=False)
 
     confidence = models.FloatField(null=True, blank=True)
-    justification = models.TextField(blank=True)
+    justification = models.TextField(blank=True)  # LLM's reasoning
+    analyst_notes = models.TextField(blank=True)  # human analyst's own notes, separate from LLM output
     cited_chunk = models.ForeignKey(EvidenceChunk, on_delete=models.SET_NULL, null=True, blank=True)
 
     @property

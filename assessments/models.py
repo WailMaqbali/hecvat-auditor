@@ -1,3 +1,5 @@
+# assessments/models.py
+
 from django.db import models
 from pgvector.django import VectorField
 
@@ -10,6 +12,48 @@ class Vendor(models.Model):
 
     def __str__(self):
         return self.name
+
+
+# --- Risk matrix (Murdoch University institutional matrix) ---
+# Fixed lookup table, not vendor-specific data, so it lives in code rather than the DB.
+
+IMPACT_LEVELS = [
+    ("extreme", "Extreme"),
+    ("major", "Major"),
+    ("moderate", "Moderate"),
+    ("minor", "Minor"),
+    ("insignificant", "Insignificant"),
+]
+
+LIKELIHOOD_LEVELS = [
+    ("almost_certain", "Almost Certain"),
+    ("likely", "Likely"),
+    ("possible", "Possible"),
+    ("unlikely", "Unlikely"),
+    ("rare", "Rare"),
+]
+
+# [impact][likelihood] -> rating, ordered Extreme->Insignificant rows, Rare->Almost Certain columns
+_RISK_MATRIX = {
+    "extreme":       {"rare": "medium", "unlikely": "high", "possible": "very_high", "likely": "very_high", "almost_certain": "very_high"},
+    "major":         {"rare": "minor",  "unlikely": "medium", "possible": "high", "likely": "very_high", "almost_certain": "very_high"},
+    "moderate":      {"rare": "low",    "unlikely": "minor", "possible": "medium", "likely": "high", "almost_certain": "very_high"},
+    "minor":         {"rare": "low",    "unlikely": "low", "possible": "minor", "likely": "medium", "almost_certain": "high"},
+    "insignificant": {"rare": "low",    "unlikely": "low", "possible": "low", "likely": "minor", "almost_certain": "medium"},
+}
+
+RISK_RATING_LABELS = {
+    "low": "Low",
+    "minor": "Minor",
+    "medium": "Medium",
+    "high": "High",
+    "very_high": "Very High",
+}
+
+
+def compute_risk_rating(impact: str, likelihood: str) -> str:
+    """Look up the risk rating from Murdoch's Impact x Likelihood matrix."""
+    return _RISK_MATRIX.get(impact, {}).get(likelihood, "")
 
 
 class Assessment(models.Model):
@@ -25,24 +69,53 @@ class Assessment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
+    # Overall risk rating (assessor-set once the assessment is reviewed), per Murdoch's matrix.
+    overall_impact = models.CharField(max_length=20, choices=IMPACT_LEVELS, blank=True)
+    overall_likelihood = models.CharField(max_length=20, choices=LIKELIHOOD_LEVELS, blank=True)
+
+    @property
+    def overall_risk_rating(self):
+        if self.overall_impact and self.overall_likelihood:
+            key = compute_risk_rating(self.overall_impact, self.overall_likelihood)
+            return RISK_RATING_LABELS.get(key, "")
+        return ""
+
     def __str__(self):
         return f"{self.vendor.name} — {self.status}"
 
 
 class HECVATQuestion(models.Model):
-    section = models.CharField(max_length=255)
+    """Mirrors the HECVAT-Full v4.16 'Questions' master sheet."""
+
+    MODULE_CHOICES = [
+        ("org", "Organization"),
+        ("product", "Product"),
+        ("infra", "Infrastructure"),
+        ("access", "IT Accessibility"),
+        ("case", "Case-Specific"),  # e.g. HIPAA, PCI DSS — only applies if triggered by Start Here answers
+        ("ai", "AI"),
+        ("privacy", "Privacy"),
+    ]
+
+    question_id = models.CharField(max_length=20, unique=True)  # e.g. "DOCU-01"
     question_text = models.TextField()
-    is_core_60 = models.BooleanField(default=False)
+    module = models.CharField(max_length=20, choices=MODULE_CHOICES)
+    is_critical = models.BooleanField(default=False)  # the "*" questions in the workbook
+    compliant_response = models.CharField(max_length=100, blank=True)  # e.g. "Yes"
+    default_weight = models.IntegerField(null=True, blank=True)
+    default_importance = models.CharField(max_length=50, blank=True)  # e.g. "Standard Importance"
+    reason_for_question = models.TextField(blank=True)
+    follow_up_guidance = models.TextField(blank=True)
 
     def __str__(self):
-        return self.question_text[:80]
+        return f"{self.question_id} — {self.question_text[:60]}"
 
 
 class EvidenceChunk(models.Model):
     assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="evidence_chunks")
     source_document = models.CharField(max_length=255)
     text = models.TextField()
-    embedding = VectorField(dimensions=384)  # adjust to match your embedding model's output size
+    embedding = VectorField(dimensions=384)  # placeholder pending final embedding model choice
 
     def __str__(self):
         return f"{self.source_document} chunk ({len(self.text)} chars)"

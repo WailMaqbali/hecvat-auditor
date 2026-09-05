@@ -64,10 +64,24 @@ class Assessment(models.Model):
         ("failed", "Failed"),
     ]
 
+    # Hosting/infrastructure type — drives which questions apply
+    # (e.g. DCTR-01 becomes N/A depending on the answer).
+    HOSTING_TYPE_CHOICES = [
+        ("aws", "AWS"),
+        ("azure", "Azure"),
+        ("gcp", "GCP"),
+        ("hybrid_other", "Hybrid/Other"),
+        ("physical_colocation", "Physical Co-Location"),
+        ("virtual_colocation", "Virtual Co-Location"),
+        ("self_managed", "Self-Managed"),
+    ]
+
     vendor = models.ForeignKey(Vendor, on_delete=models.CASCADE, related_name="assessments")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
+
+    hosting_type = models.CharField(max_length=25, choices=HOSTING_TYPE_CHOICES, blank=True)
 
     # Overall risk rating (assessor-set once the assessment is reviewed), per Murdoch's matrix.
     overall_impact = models.CharField(max_length=20, choices=IMPACT_LEVELS, blank=True)
@@ -107,6 +121,10 @@ class HECVATQuestion(models.Model):
     reason_for_question = models.TextField(blank=True)
     follow_up_guidance = models.TextField(blank=True)
 
+    # From the workbook's "Score Location"/"Score Mapping" columns — separate from `module`.
+    # e.g. "Not Scored", "Does Not Apply/Do Not Score", "Start Here", or a module name.
+    score_mapping = models.CharField(max_length=50, blank=True)
+
     def __str__(self):
         return f"{self.question_id} — {self.question_text[:60]}"
 
@@ -129,6 +147,13 @@ class Verdict(models.Model):
         ("qualitative", "Qualitative (not scored)"),
     ]
 
+    # The workbook's override dropdown uses instruction phrasing, not the plain
+    # state labels in COMPLIANCE_CHOICES — kept as its own choice set.
+    OVERRIDE_CHOICES = [
+        ("mark_compliant", "Mark as Compliant"),
+        ("mark_non_compliant", "Mark as Non-Compliant"),
+    ]
+
     IMPORTANCE_CHOICES = [
         ("minor", "Minor Importance"),
         ("standard", "Standard Importance"),
@@ -142,7 +167,7 @@ class Verdict(models.Model):
     additional_information = models.TextField(blank=True)  # vendor's narrative elaboration
 
     compliance_status = models.CharField(max_length=20, choices=COMPLIANCE_CHOICES)
-    compliant_override = models.CharField(max_length=20, choices=COMPLIANCE_CHOICES, blank=True)
+    compliant_override = models.CharField(max_length=20, choices=OVERRIDE_CHOICES, blank=True)
 
     importance_override = models.CharField(max_length=10, choices=IMPORTANCE_CHOICES, blank=True)
     non_negotiable = models.BooleanField(default=False)

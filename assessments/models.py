@@ -198,6 +198,7 @@ class InstitutionRequirement(models.Model):
     """A specific, checkable clause extracted from an institution policy."""
     policy = models.ForeignKey(InstitutionPolicy, on_delete=models.CASCADE, related_name="requirements")
     clause_reference = models.CharField(max_length=50, blank=True)  # e.g. "2.7"
+    section = models.CharField(max_length=255, blank=True)  # e.g. "2. IT Security Requirements"
     requirement_text = models.TextField()
     related_questions = models.ManyToManyField(HECVATQuestion, blank=True, related_name="institution_requirements")
     embedding = VectorField(dimensions=384, null=True, blank=True)

@@ -133,7 +133,7 @@ class EvidenceChunk(models.Model):
     assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="evidence_chunks")
     source_document = models.CharField(max_length=255)
     text = models.TextField()
-    embedding = VectorField(dimensions=384)  # placeholder pending final embedding model choice
+    embedding = VectorField(dimensions=384, null=True, blank=True)  # populated in Phase 4
 
     def __str__(self):
         return f"{self.source_document} chunk ({len(self.text)} chars)"

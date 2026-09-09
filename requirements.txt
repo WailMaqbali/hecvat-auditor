@@ -8,3 +8,4 @@ pydantic==2.13.5
 # torch must be installed from the CUDA index for GPU support: pip install torch --index-url https://download.pytorch.org/whl/cu126
 torch==2.14.0+cu126
 sentence-transformers==6.0.1
+ollama==0.6.2

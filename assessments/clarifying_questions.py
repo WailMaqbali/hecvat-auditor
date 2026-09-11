@@ -1,0 +1,136 @@
+# assessments/clarifying_questions.py
+"""
+Step 4 of the risk-assessment pipeline — generates a ClarifyingQuestion for
+a Verdict flagged as ambiguous (compliance_status="qualitative" and/or
+policy_alignment="unclear"). Only called for genuinely ambiguous results —
+a definitive non_compliant/misaligned result has nothing to clarify and
+goes straight to risk drafting instead (see gaps.identify_ready_for_risk).
+
+A verdict can be ambiguous on both layers at once (e.g. compliance
+qualitative AND policy alignment unclear) — this generates ONE combined
+question addressing whichever is unresolved, rather than sending a vendor
+two separate, possibly overlapping questions.
+"""
+from __future__ import annotations
+
+import ollama
+from pydantic import BaseModel, Field
+
+from assessments.models import ClarifyingQuestion, Verdict
+
+MODEL_NAME = "llama3.1:8b"
+MAX_ATTEMPTS = 2
+
+
+class ClarifyingQuestionOutput(BaseModel):
+    question_text: str = Field(
+        description="One specific, answerable question that would resolve the ambiguity — "
+        "phrased for the vendor to answer directly, not restating the original HECVAT question verbatim."
+    )
+
+
+_SYSTEM_PROMPT = """You are drafting a follow-up question to send to a vendor, because their existing evidence was insufficient to judge compliance or policy alignment.
+
+Rules:
+- Ask ONE specific, answerable question — not a restatement of the original HECVAT question with softer wording (e.g. "have you done X" rephrased as "can you confirm whether you have done X" is still a restatement, not a real follow-up).
+- Reference what is SPECIFICALLY missing or unclear in the existing evidence, using the reasoning provided below — a real follow-up question is only possible because you know what's actually missing, not just because the original question wasn't answered.
+- If the evidence found was about a different, unrelated topic, say so explicitly and ask the vendor to address the actual topic directly.
+- If ambiguity exists on more than one point, ask a single question that covers the most important missing piece, or a compound question that addresses both concisely — do not generate multiple separate questions.
+- Do not ask about anything the evidence already answered clearly.
+- Respond only with the structured field requested."""
+
+# Worked example, same reasoning as the fixes in verdict.py and
+# policy_alignment.py — an abstract "don't restate the question" rule
+# alone was not enough; testing showed the model produced a near-verbatim
+# paraphrase anyway. This example demonstrates a genuine follow-up that
+# uses the SPECIFIC gap (irrelevant evidence found) rather than just
+# re-asking the original question more politely.
+_FEW_SHOT_EXAMPLES = [
+    {
+        "role": "user",
+        "content": (
+            "Original HECVAT question: Have you implemented adversarial training or other "
+            "model defense mechanisms to protect your ML-related features?\n\n"
+            "Vendor's existing evidence:\n[HLAP-03] Application/Service Security\n"
+            "Do you have a documented and currently implemented strategy for securing "
+            "employee workstations when they work remotely?\nVendor Answer: Yes\n\n"
+            "Why this is unresolved (compliance check): The evidence provided does not "
+            "address model defense mechanisms or adversarial training for ML-related "
+            "features. It discusses workstation security, which is unrelated to the "
+            "question. There is no basis to judge compliance either way.\n\n"
+            "Draft the follow-up question."
+        ),
+    },
+    {
+        "role": "assistant",
+        "content": ClarifyingQuestionOutput(
+            question_text=(
+                "The evidence on file for this section addresses remote workstation security, "
+                "not machine learning specifically. Does your product use machine learning or "
+                "AI features, and if so, what defenses (such as adversarial training) are in "
+                "place to protect them?"
+            )
+        ).model_dump_json(),
+    },
+]
+
+
+def _build_prompt(verdict: Verdict) -> str:
+    parts = [f"Original HECVAT question: {verdict.question.question_text}"]
+
+    if verdict.cited_chunk:
+        parts.append(f"\nVendor's existing evidence:\n{verdict.cited_chunk.text}")
+
+    if verdict.compliance_status == "qualitative":
+        parts.append(f"\nWhy this is unresolved (compliance check): {verdict.justification}")
+
+    if verdict.policy_alignment == "unclear":
+        parts.append(
+            f"\nWhy this is unresolved (Murdoch policy alignment check): {verdict.policy_alignment_justification}"
+        )
+
+    parts.append("\nDraft the follow-up question.")
+    return "\n".join(parts)
+
+
+def generate_clarifying_question(verdict: Verdict) -> ClarifyingQuestion:
+    """Generate and persist a ClarifyingQuestion for one ambiguous Verdict.
+
+    Only meaningful for verdicts where compliance_status == "qualitative"
+    and/or policy_alignment == "unclear" — see module docstring.
+    """
+    prompt = _build_prompt(verdict)
+
+    last_error = None
+    messages = [
+        {"role": "system", "content": _SYSTEM_PROMPT},
+        *_FEW_SHOT_EXAMPLES,
+        {"role": "user", "content": prompt},
+    ]
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        response = ollama.chat(
+            model=MODEL_NAME,
+            messages=messages,
+            format=ClarifyingQuestionOutput.model_json_schema(),
+            options={"temperature": 0},
+        )
+        try:
+            result = ClarifyingQuestionOutput.model_validate_json(response.message.content)
+            return ClarifyingQuestion.objects.create(
+                assessment=verdict.assessment,
+                triggered_by_verdict=verdict,
+                question_text=result.question_text,
+                status="open",
+            )
+        except Exception as e:
+            last_error = e
+            messages.append({"role": "assistant", "content": response.message.content})
+            messages.append(
+                {
+                    "role": "user",
+                    "content": f"That response was invalid: {e}. Correct it and respond again with only the structured field.",
+                }
+            )
+            continue
+
+    raise last_error

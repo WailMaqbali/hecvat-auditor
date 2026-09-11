@@ -177,6 +177,23 @@ class Verdict(models.Model):
     analyst_notes = models.TextField(blank=True)  # human analyst's own notes, separate from LLM output
     cited_chunk = models.ForeignKey(EvidenceChunk, on_delete=models.SET_NULL, null=True, blank=True)
 
+    # Murdoch-policy alignment check — deliberately separate from
+    # compliance_status. A verdict can be "compliant" against the generic
+    # HECVAT question while still being "misaligned" with Murdoch's more
+    # specific policy wording, or vice versa.
+    POLICY_ALIGNMENT_CHOICES = [
+        ("aligned", "Aligned"),
+        ("misaligned", "Misaligned"),
+        ("not_addressed", "No Applicable Murdoch Policy"),
+        ("unclear", "Unclear"),
+    ]
+    policy_alignment = models.CharField(max_length=20, choices=POLICY_ALIGNMENT_CHOICES, blank=True)
+    policy_alignment_confidence = models.FloatField(null=True, blank=True)
+    policy_alignment_justification = models.TextField(blank=True)
+    cited_requirement = models.ForeignKey(
+        "InstitutionRequirement", on_delete=models.SET_NULL, null=True, blank=True
+    )
+
     @property
     def effective_status(self):
         return self.compliant_override or self.compliance_status
@@ -224,8 +241,27 @@ class Risk(models.Model):
         ("avoid", "Avoid"),
     ]
 
+    # Murdoch's Risk Assessment Matrices score impact across six DIFFERENT
+    # dimensions, each with its own distinct meaning per level — "Major" for
+    # Finance ("revenue loss of 25-40%") is not the same thing as "Major" for
+    # People ("serious deterioration in staff and student well-being...").
+    # Without recording which dimension `impact` was judged against, the
+    # value is unverifiable against the source document.
+    IMPACT_DIMENSION_CHOICES = [
+        ("education", "Education"),
+        ("research", "Research"),
+        ("engagement", "Engagement"),
+        ("people", "People"),
+        ("system_process", "System & Process"),
+        ("finance", "Finance"),
+    ]
+
     assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="risks")
     source_verdicts = models.ManyToManyField(Verdict, blank=True, related_name="risks")
+    # Murdoch policy clause(s) that justify why this gap matters to the
+    # institution specifically — parallel to source_verdicts, which traces
+    # back to the HECVAT evidence that revealed the gap in the first place.
+    cited_requirements = models.ManyToManyField(InstitutionRequirement, blank=True, related_name="risks")
 
     category = models.CharField(max_length=20, choices=CATEGORY_CHOICES)
     description = models.TextField()
@@ -235,6 +271,7 @@ class Risk(models.Model):
     # Inherent risk (before controls) — reuses the same matrix as Assessment.
     likelihood = models.CharField(max_length=20, choices=LIKELIHOOD_LEVELS)
     impact = models.CharField(max_length=20, choices=IMPACT_LEVELS)
+    impact_dimension = models.CharField(max_length=20, choices=IMPACT_DIMENSION_CHOICES, blank=True)
 
     controls = models.TextField(blank=True)  # existing/recommended controls
     treatment = models.CharField(max_length=20, choices=TREATMENT_CHOICES, blank=True)

@@ -48,9 +48,13 @@ def identify_needs_clarification(assessment: Assessment) -> QuerySet[Verdict]:
 
 
 def identify_ready_for_risk(assessment: Assessment) -> QuerySet[Verdict]:
-    """Gaps that are already definitive — a clear negative answer, nothing
-    ambiguous left to ask about. These flow straight to risk drafting."""
-    return Verdict.objects.filter(assessment=assessment).filter(
-        Q(compliance_status__in=_DEFINITIVE_NEGATIVE_STATUSES["compliance"])
-        | Q(policy_alignment__in=_DEFINITIVE_NEGATIVE_STATUSES["alignment"])
-    )
+    """Gaps that are already definitive on every dimension that applies —
+    nothing ambiguous left to ask about. These flow straight to risk drafting.
+
+    Derived from identify_gaps() minus identify_needs_clarification(), rather
+    than an independent query, so a verdict can never appear in both this and
+    identify_needs_clarification() — see the "ambiguous+definitive overlap"
+    edge case in the prior handoff's Known Limitations.
+    """
+    ambiguous_ids = identify_needs_clarification(assessment).values_list("pk", flat=True)
+    return identify_gaps(assessment).exclude(pk__in=ambiguous_ids)

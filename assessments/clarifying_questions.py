@@ -35,16 +35,20 @@ Rules:
 - Ask ONE specific, answerable question — not a restatement of the original HECVAT question with softer wording (e.g. "have you done X" rephrased as "can you confirm whether you have done X" is still a restatement, not a real follow-up).
 - Reference what is SPECIFICALLY missing or unclear in the existing evidence, using the reasoning provided below — a real follow-up question is only possible because you know what's actually missing, not just because the original question wasn't answered.
 - If the evidence found was about a different, unrelated topic, say so explicitly and ask the vendor to address the actual topic directly.
+- If NO evidence was retrieved at all, do not simply restate the original question more politely — decompose the vague ask into 2-3 concrete, checkable sub-points a vendor can answer directly.
 - If ambiguity exists on more than one point, ask a single question that covers the most important missing piece, or a compound question that addresses both concisely — do not generate multiple separate questions.
 - Do not ask about anything the evidence already answered clearly.
 - Respond only with the structured field requested."""
 
-# Worked example, same reasoning as the fixes in verdict.py and
+# Worked examples, same reasoning as the fixes in verdict.py and
 # policy_alignment.py — an abstract "don't restate the question" rule
-# alone was not enough; testing showed the model produced a near-verbatim
-# paraphrase anyway. This example demonstrates a genuine follow-up that
-# uses the SPECIFIC gap (irrelevant evidence found) rather than just
-# re-asking the original question more politely.
+# alone was not enough. Two DISTINCT scenarios needed separate examples,
+# discovered via real testing (see bug report, Sept 2026 session):
+#   1. Irrelevant evidence retrieved (evidence exists, wrong topic) —
+#      fix: point out the mismatch explicitly.
+#   2. Zero evidence retrieved (nothing to react to) — fix: decompose
+#      the vague original ask into concrete, checkable sub-questions,
+#      rather than restating it more politely.
 _FEW_SHOT_EXAMPLES = [
     {
         "role": "user",
@@ -69,6 +73,28 @@ _FEW_SHOT_EXAMPLES = [
                 "not machine learning specifically. Does your product use machine learning or "
                 "AI features, and if so, what defenses (such as adversarial training) are in "
                 "place to protect them?"
+            )
+        ).model_dump_json(),
+    },
+    {
+        "role": "user",
+        "content": (
+            "Original HECVAT question: Solution Description\n\n"
+            "Why this is unresolved (compliance check): The question asks for a description "
+            "of the solution's environment to assist assessment, but no vendor evidence was "
+            "retrieved at all for this question. There is no basis to judge compliance either "
+            "way — this is not a case of irrelevant evidence, there is simply no evidence.\n\n"
+            "Draft the follow-up question."
+        ),
+    },
+    {
+        "role": "assistant",
+        "content": ClarifyingQuestionOutput(
+            question_text=(
+                "No description of your solution's environment is currently on file. Could you "
+                "provide: (1) whether it is cloud-hosted, on-premise, or hybrid, (2) which third-party "
+                "infrastructure providers (if any) are involved, and (3) who at your organization "
+                "owns security and compliance for this environment?"
             )
         ).model_dump_json(),
     },

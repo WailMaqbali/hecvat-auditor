@@ -1,7 +1,7 @@
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, render
 
-from assessments.models import Assessment, Verdict
+from assessments.models import Assessment, Verdict, Risk, ClarifyingQuestion
 from assessments.tasks import run_assessment_task
 
 
@@ -23,4 +23,27 @@ def assessment_status(request, assessment_id):
     return JsonResponse({
         "assessment_id": assessment.pk,
         "verdicts_created": verdict_count,
+    })
+
+
+def assessment_list(request):
+    """Show all assessments with a link into each one's results."""
+    assessments = Assessment.objects.all()
+    return render(request, "assessments/list.html", {"assessments": assessments})
+
+
+def assessment_detail(request, assessment_id):
+    """Show one assessment's full results: verdicts, risks, and clarifying questions."""
+    assessment = get_object_or_404(Assessment, pk=assessment_id)
+    verdicts = Verdict.objects.filter(assessment=assessment).select_related("question")
+    risks = Risk.objects.filter(assessment=assessment)
+    clarifying_questions = ClarifyingQuestion.objects.filter(assessment=assessment)
+    return render(request, "assessments/detail.html", {
+        "assessment": assessment,
+        "verdicts": verdicts,
+        "risks": risks,
+        "clarifying_questions": clarifying_questions,
+        "total_verdicts": verdicts.count(),
+        "compliant_count": verdicts.filter(compliance_status="compliant").count(),
+        "gap_count": verdicts.filter(compliance_status__in=["non_compliant", "qualitative"]).count(),
     })

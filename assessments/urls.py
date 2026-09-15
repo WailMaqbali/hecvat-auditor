@@ -2,6 +2,8 @@ from django.urls import path
 from assessments import views
 
 urlpatterns = [
+    path("", views.assessment_list, name="assessment_list"),
+    path("assessments/<int:assessment_id>/", views.assessment_detail, name="assessment_detail"),
     path("assessments/<int:assessment_id>/run/", views.trigger_assessment, name="trigger_assessment"),
     path("assessments/<int:assessment_id>/status/", views.assessment_status, name="assessment_status"),
 ]

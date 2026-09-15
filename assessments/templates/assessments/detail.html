@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>{{ assessment.vendor.name }} — Assessment Results</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="p-4">
+<div class="container">
+    <a href="{% url 'assessment_list' %}">&larr; All Assessments</a>
+    <h1>{{ assessment.vendor.name }}</h1>
+    <p class="text-muted">Status: {{ assessment.status }} · Overall Risk: {{ assessment.overall_risk_rating|default:"Not yet rated" }}</p>
+
+    <div class="row text-center my-4">
+        <div class="col"><div class="card p-3"><h3>{{ total_verdicts }}</h3><small>Questions Assessed</small></div></div>
+        <div class="col"><div class="card p-3"><h3>{{ compliant_count }}</h3><small>Compliant</small></div></div>
+        <div class="col"><div class="card p-3"><h3>{{ gap_count }}</h3><small>Gaps Found</small></div></div>
+        <div class="col"><div class="card p-3"><h3>{{ risks|length }}</h3><small>Risks Drafted</small></div></div>
+    </div>
+
+    <h3>Risks</h3>
+    <table class="table table-bordered">
+        <thead><tr><th>Category</th><th>Description</th><th>Rating</th><th>Treatment</th></tr></thead>
+        <tbody>
+        {% for r in risks %}
+            <tr>
+                <td>{{ r.category }}</td>
+                <td>{{ r.description }}</td>
+                <td>
+                    {% if r.rating == "Very High" %}
+                        <span class="badge bg-danger">{{ r.rating }}</span>
+                    {% elif r.rating == "High" %}
+                        <span class="badge bg-danger bg-opacity-75">{{ r.rating }}</span>
+                    {% elif r.rating == "Medium" %}
+                        <span class="badge bg-warning text-dark">{{ r.rating }}</span>
+                    {% elif r.rating == "Minor" %}
+                        <span class="badge bg-info text-dark">{{ r.rating }}</span>
+                    {% elif r.rating == "Low" %}
+                        <span class="badge bg-success">{{ r.rating }}</span>
+                    {% else %}
+                        <span class="badge bg-secondary">{{ r.rating|default:"—" }}</span>
+                    {% endif %}
+                </td>
+                <td>{{ r.treatment }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+
+    <h3>Open Clarifying Questions</h3>
+    <ul class="list-group mb-4">
+    {% for cq in clarifying_questions %}
+        <li class="list-group-item">{{ cq.question_text }} <span class="badge bg-secondary">{{ cq.status }}</span></li>
+    {% endfor %}
+    </ul>
+
+    <h3>All Verdicts</h3>
+    <table class="table table-sm">
+        <thead><tr><th>Question</th><th>Compliance</th><th>Policy Alignment</th></tr></thead>
+        <tbody>
+        {% for v in verdicts %}
+            <tr><td>{{ v.question.question_id }}: {{ v.question.question_text|truncatechars:60 }}</td>
+                <td>{{ v.compliance_status }}</td><td>{{ v.policy_alignment|default:"—" }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+</body>
+</html>

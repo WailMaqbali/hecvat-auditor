@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>HECVAT Auditor</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="p-4">
+<div class="container">
+    <div class="d-flex justify-content-between align-items-center">
+        <h1>HECVAT Vendor Assessments</h1>
+    </div>
+    <table class="table table-striped mt-4">
+        <thead><tr><th>Vendor</th><th>Status</th><th>Overall Risk</th><th></th><th></th></tr></thead>
+        <tbody>
+        {% for a in assessments %}
+            <tr>
+                <td>{{ a.vendor.name }}</td>
+                <td>
+                    {% if a.status == "running" %}
+                        <span class="badge bg-info text-dark">Running…</span>
+                    {% elif a.status == "complete" %}
+                        <span class="badge bg-success">Complete</span>
+                    {% else %}
+                        <span class="badge bg-secondary">{{ a.status }}</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if a.status == "complete" %}
+                        {{ a.overall_risk_rating|default:"—" }}
+                    {% else %}
+                        <span class="text-muted">Pending completion</span>
+                    {% endif %}
+                </td>
+                <td><a href="{% url 'assessment_detail' a.pk %}" class="btn btn-primary btn-sm">View Results</a></td>
+                <td>
+                    <button class="btn btn-outline-secondary btn-sm run-btn" data-id="{{ a.pk }}">
+                        Run Assessment
+                    </button>
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<script>
+document.querySelectorAll(".run-btn").forEach(btn => {
+    btn.addEventListener("click", async () => {
+        const id = btn.dataset.id;
+        btn.disabled = true;
+        btn.textContent = "Queuing…";
+        const resp = await fetch(`/assessments/${id}/run/`, { method: "GET" });
+        if (resp.ok) {
+            window.location.href = `/assessments/${id}/`;
+        } else {
+            btn.textContent = "Failed — retry?";
+            btn.disabled = false;
+        }
+    });
+});
+</script>
+</body>
+</html>

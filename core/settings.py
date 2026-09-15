@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -130,3 +131,10 @@ CELERY_BROKER_URL = "redis://localhost:6379/0"
 CELERY_RESULT_BACKEND = "redis://localhost:6379/0"
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
+
+# Device for the sentence-transformers embedding model in retrieval.py.
+# "auto" (default) lets sentence-transformers pick — CUDA on the Windows/
+# GPU machine, MPS on Apple Silicon. Set EMBEDDING_DEVICE=cpu in your
+# shell environment if the auto-picked device runs out of memory (seen
+# on lower-RAM Apple Silicon Macs with this model — Sept 2026 session).
+EMBEDDING_DEVICE = os.environ.get("EMBEDDING_DEVICE", "auto")

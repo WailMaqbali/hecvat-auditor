@@ -17,6 +17,12 @@ vectors and stored vectors are directly comparable (same embedding space).
 The model is loaded once per process and reused (loading it is the slow
 part; encoding a single short query against an already-loaded model is
 fast), not reloaded on every call.
+
+Device selection (CPU/MPS/CUDA) is controlled by the EMBEDDING_DEVICE
+Django setting (default "auto" — sentence-transformers picks). Set
+EMBEDDING_DEVICE=cpu in your environment if the default device runs
+out of memory on your machine (seen on lower-RAM Apple Silicon Macs
+with this model — see Sept 2026 session notes).
 """
 from __future__ import annotations
 
@@ -33,7 +39,12 @@ _model = None
 def _get_model() -> SentenceTransformer:
     global _model
     if _model is None:
-        _model = SentenceTransformer(MODEL_NAME)
+        from django.conf import settings
+
+        device = settings.EMBEDDING_DEVICE
+        if device == "auto":
+            device = None  # let sentence-transformers pick, same as prior default behavior
+        _model = SentenceTransformer(MODEL_NAME, device=device)
     return _model
 
 

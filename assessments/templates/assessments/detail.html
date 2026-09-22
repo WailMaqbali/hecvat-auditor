@@ -3,8 +3,36 @@
 <head>
     <title>{{ assessment.vendor.name }} — Assessment Results</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --mu-red: #C8102E;
+            --mu-red-dark: #8E0B21;
+        }
+        body { background-color: #F7F7F8; }
+        h1 {
+            color: var(--mu-red-dark);
+            border-bottom: 3px solid var(--mu-red);
+            padding-bottom: 12px;
+        }
+        .btn-primary {
+            background-color: var(--mu-red);
+            border-color: var(--mu-red);
+        }
+        .btn-primary:hover {
+            background-color: var(--mu-red-dark);
+            border-color: var(--mu-red-dark);
+        }
+        .badge.bg-success { background-color: #2E7D32 !important; }
+        .card { border-top: 3px solid var(--mu-red); border-radius: 4px; }
+        .table thead { background-color: var(--mu-red-dark); }
+        .table thead th { color: white; }
+    </style>
 </head>
 <body class="p-4">
+<div class="p-3 mb-4 text-white" style="background: linear-gradient(90deg, #8E0B21, #C8102E);">
+    <strong style="font-size: 1.3rem;">CipherSix</strong>
+    <span class="ms-2 opacity-75">HECVAT Vendor Security Assessment</span>
+</div>
 <div class="container">
     <a href="{% url 'assessment_list' %}">&larr; All Assessments</a>
     <h1>{{ assessment.vendor.name }}</h1>
@@ -46,12 +74,27 @@
         </tbody>
     </table>
 
-    <h3>Open Clarifying Questions</h3>
-    <ul class="list-group mb-4">
+    <h3>Clarifying Questions</h3>
+    <div class="mb-4">
     {% for cq in clarifying_questions %}
-        <li class="list-group-item">{{ cq.question_text }} <span class="badge bg-secondary">{{ cq.status }}</span></li>
+        <div class="card p-3 mb-2">
+            <p class="mb-2">{{ cq.question_text }}</p>
+            {% if cq.status == "answered" %}
+                <span class="badge bg-success mb-2" style="width: fit-content;">Answered</span>
+                <p class="text-muted mb-0"><strong>Answer:</strong> {{ cq.user_answer }}</p>
+            {% else %}
+                <span class="badge bg-secondary mb-2" style="width: fit-content;">Open</span>
+                <form method="post" action="{% url 'answer_clarifying_question' cq.pk %}">
+                    {% csrf_token %}
+                    <div class="input-group">
+                        <input type="text" name="answer" class="form-control" placeholder="Enter vendor's answer..." required>
+                        <button type="submit" class="btn btn-primary">Submit Answer</button>
+                    </div>
+                </form>
+            {% endif %}
+        </div>
     {% endfor %}
-    </ul>
+    </div>
 
     <h3>All Verdicts</h3>
     <table class="table table-sm">

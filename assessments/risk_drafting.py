@@ -22,6 +22,7 @@ per-cell paragraphs; this is a deliberate trade-off, not an oversight.
 """
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 import ollama
@@ -72,6 +73,29 @@ class RiskDraftOutput(BaseModel):
         # than failing validation on a case mismatch alone.
         return v.lower().replace(" ", "_") if isinstance(v, str) else v
 
+    @field_validator("consequence")
+    @classmethod
+    def _reject_label_only_consequence(cls, v):
+        # Real bug found via full-scale testing (332-question run): for
+        # ~10% of "moderate" impact risks, the model wrote consequence as
+        # a bare "{Level} - {DIMENSION}" label (e.g. "Moderate - SYSTEM &
+        # PROCESS") instead of an actual explanatory sentence. First fix
+        # used fullmatch and caught the bare-label case, but a backfill run
+        # showed the model finding a sneakier variant — wrapping the same
+        # raw label inside a sentence template (e.g. "Murdoch may
+        # experience a Moderate - System & Process impact, as...") rather
+        # than writing genuine content. Switched to `search` for the
+        # specific level-dimension pattern anywhere in the text, not just
+        # the whole string, to catch the embedded case too.
+        dimensions = "education|research|engagement|people|system\\s*&\\s*process|finance"
+        levels = "extreme|major|moderate|minor|insignificant"
+        if re.search(rf"\b({levels})\s*-\s*({dimensions})\b", v, re.IGNORECASE):
+            raise ValueError(
+                "consequence must be a real explanatory sentence — it must not contain the "
+                "raw impact-level/dimension label (e.g. 'Moderate - System & Process') anywhere in the text"
+            )
+        return v
+
 
 _SYSTEM_PROMPT = f"""You are drafting a formal risk statement for Murdoch University, based on a confirmed gap in a vendor's security evidence.
 
@@ -87,6 +111,7 @@ Rules:
 - Pick the impact level using that dimension's row in the matrix above — the SAME word (e.g. "Major") means different things in different dimensions, so only compare against the row for the dimension you picked.
 - Pick likelihood based on how probable this specific gap is to actually cause harm, using the evidence available — not a generic assumption.
 - controls should be concrete and specific to this gap, not generic advice like "improve security."
+- consequence MUST be a real, plain-English sentence explaining what could actually happen to Murdoch — NEVER the impact level and dimension restated as a label, whether alone (e.g. "Moderate - System & Process") or embedded inside a sentence template (e.g. "Murdoch may experience a Moderate - System & Process impact, as..."). Describe the actual concrete consequence, not the classification you already assigned it.
 - If a follow-up question and vendor answer are shown below, treat the answer as new evidence: assess whether it fully or partially resolves the original gap before drafting cause/consequence/controls. Do not recommend the vendor "provide" something already given in that answer — reference and build on it instead. If the answer only partially resolves the gap, say specifically what remains unaddressed.
 - Respond only with the structured fields requested."""
 

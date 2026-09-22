@@ -10,12 +10,34 @@ langchain-ollama, etc.) — same reasoning as the Phase 4.3 pgvector-over-
 LlamaIndex decision: Ollama's own Python client already does this natively,
 so an extra abstraction layer buys nothing here.
 
-Deliberately narrow LLM responsibility: the model only judges compliance
-from evidence it's given — it does not choose which evidence to retrieve
-(that's retrieval.py, Phase 4.3) and it does not invent a citation. The
-chunk actually cited is always the top-ranked retrieved chunk, not
-something the model names itself, since letting the model "pick" its
-source from free text is a hallucination risk with no upside here.
+UPDATE (post full-332-question run): the original single-question
+validation (AIML-06 only) did not generalize. Real full-scale testing
+found three distinct problems, fixed here:
+  1. "Silence is not failure" still failed on cases where evidence was
+     topically ADJACENT but not actually on-point (e.g. accessibility-audit
+     evidence cited for a "trusted app source" question) — the original
+     worked example used an obviously-unrelated-domain case (encryption vs.
+     change management), which didn't teach the harder, more common pattern.
+     Added a second, harder worked example for this specific case.
+  2. cited_chunk was always evidence[0], regardless of which evidence the
+     model's own justification actually referenced (e.g. justification said
+     "Evidence 2" while evidence[0] got stored) — same bug already found and
+     fixed in policy_alignment.py, never carried over here. Fixed by having
+     the model report which evidence index it used, matching that pattern.
+  3. Direct contradictions between a clearly-positive justification and a
+     non_compliant status (e.g. "the evidence explicitly states the vendor
+     has X, this directly addresses the requirement" -> non_compliant
+     anyway). Mitigated with an explicit self-consistency instruction in
+     the prompt — flagged as a partial fix, since unlike #1/#2 this has no
+     clean automatable detection signature the way risk_drafting.py's bug
+     did; worth watching in the next full re-run rather than assuming solved.
+  4. Real testing also showed the LLM reasoning its way into false
+     confidence from genuinely weak evidence (distance ~0.6+) rather than
+     admitting it — including fabricating a plausible-sounding but unstated
+     logical bridge to justify a verdict the evidence didn't support. Since
+     two rounds of added worked examples didn't fix this reliably, added a
+     structural distance-based gate instead: below a similarity threshold,
+     skip the LLM call entirely and return "qualitative" directly.
 """
 from __future__ import annotations
 
@@ -30,6 +52,17 @@ from assessments.retrieval import find_evidence_for_question
 MODEL_NAME = "llama3.1:8b"
 MAX_ATTEMPTS = 2  # per task 4.6: validate output, retry once on malformed response
 
+# Distance-based gate, added after real full-scale testing showed the LLM
+# reasoning its way into false confidence (fabricating a logical bridge
+# from weak evidence) rather than admitting the evidence doesn't apply.
+# Confirmed empirically: known-bad cases sat at 0.62-0.68 distance, while
+# well-matched real cases throughout this project have sat at 0.12-0.27.
+# Above this threshold, evidence is too weak to trust the LLM's judgment
+# on — force "qualitative" structurally rather than keep hand-crafting
+# prompt examples for each new failure pattern (diminishing returns after
+# two rounds of few-shot fixes that didn't generalize).
+WEAK_EVIDENCE_DISTANCE_THRESHOLD = 0.5
+
 
 class VerdictOutput(BaseModel):
     """Matches Verdict.COMPLIANCE_CHOICES exactly — no translation needed
@@ -40,6 +73,11 @@ class VerdictOutput(BaseModel):
         ge=0.0, le=1.0, description="A decimal between 0.0 and 1.0, e.g. 0.85 — NOT a percentage."
     )
     justification: str = Field(description="One or two sentences citing the evidence directly")
+    evidence_used: int = Field(
+        ge=0,
+        description="The number of whichever [Evidence N] block your justification actually discusses "
+        "(e.g. 1 for 'Evidence 1'). Use 0 if no evidence was relevant or none was provided.",
+    )
 
     @field_validator("confidence", mode="before")
     @classmethod
@@ -58,10 +96,12 @@ _SYSTEM_PROMPT = """You are a security assessor reviewing vendor evidence agains
 Rules:
 - Base your verdict ONLY on the evidence provided below. Do not use outside knowledge about the vendor.
 - Use "compliant" ONLY if the evidence explicitly and directly shows the vendor meets this specific requirement.
-- Use "non_compliant" ONLY if the evidence explicitly states or clearly demonstrates the vendor does NOT meet this specific requirement (e.g. the vendor answered "No" to this exact question, or described a practice that fails it). Do not infer non-compliance just because the evidence is silent on the topic — silence is not failure.
+- Use "non_compliant" ONLY if the evidence explicitly states or clearly demonstrates the vendor does NOT meet this specific requirement (e.g. the vendor answered "No" to this exact question, or described a practice that fails it). Do not infer non-compliance just because the evidence is silent on the topic, or because it's about a RELATED but different topic — silence is not failure, and topical similarity is not the same as actually answering the question.
 - Use "not_applicable" if the question does not apply to this vendor's product or business model.
-- Use "qualitative" if the evidence provided does not address this specific question at all, is about a different topic, or is too vague to judge either way. This is the correct answer when you genuinely don't know — do not guess "compliant" or "non_compliant" to avoid saying "qualitative".
+- Use "qualitative" if the evidence provided does not address this specific question at all, is about a different (even if related) topic, or is too vague to judge either way. This is the correct answer when you genuinely don't know — do not guess "compliant" or "non_compliant" to avoid saying "qualitative".
 - Your confidence must reflect how directly the evidence addresses the question. If the evidence is unrelated or silent on this specific requirement, your confidence in a "qualitative" verdict should be LOW (e.g. below 0.3) — you are confident it's unclear, not confident in a specific compliance outcome.
+- Before finalizing, check that your compliance_status actually matches your own justification: if your justification says the evidence shows the vendor meets/satisfies/confirms the requirement, compliance_status MUST be "compliant" — never write a justification that sounds positive and then choose "non_compliant" anyway, or vice versa.
+- evidence_used must be the actual evidence block your justification is about, not just the first one shown to you.
 - Respond only with the structured fields requested."""
 
 
@@ -80,29 +120,13 @@ def _build_prompt(question: HECVATQuestion, evidence_chunks) -> str:
     )
 
 
-def generate_verdict(
-    question: HECVATQuestion, assessment: Assessment, top_k: int = 3
-) -> tuple[VerdictOutput, EvidenceChunk | None]:
-    """Generate a compliance verdict for one HECVATQuestion within one Assessment.
-
-    Returns (verdict, cited_chunk). cited_chunk is the single most relevant
-    retrieved EvidenceChunk (or None if nothing was retrieved) — this is what
-    Verdict.cited_chunk should be set to, not anything the model names itself.
-
-    Raises pydantic.ValidationError if the model still returns malformed
-    output after MAX_ATTEMPTS retries.
-    """
-    evidence_chunks = list(find_evidence_for_question(question, assessment, top_k=top_k))
-    prompt = _build_prompt(question, evidence_chunks)
-    top_chunk = evidence_chunks[0] if evidence_chunks else None
-
-    # One worked example, shown as an actual prior exchange rather than
-    # described abstractly in the system prompt. Small local models tend to
-    # follow a demonstrated pattern far more reliably than an abstract rule
-    # buried in a longer instruction list — this was added after testing
-    # showed the plain-text rule alone ("silence is not failure") did not
-    # change the model's behavior on a genuinely evidence-silent question.
-    few_shot_example = {
+# Two worked examples now, not one. The first (obviously unrelated domain)
+# was the original example and is insufficient on its own — real testing
+# found the model still failed on the harder, more common case: evidence
+# that's topically ADJACENT (same general area) but doesn't answer the
+# SPECIFIC question asked. The second example targets that directly.
+_FEW_SHOT_EXAMPLES = [
+    {
         "role": "user",
         "content": (
             "Question: Do you encrypt data using quantum-resistant algorithms?\n\n"
@@ -111,8 +135,8 @@ def generate_verdict(
             "Vendor Answer: Yes\nAdditional Information: All changes are reviewed by our CAB.\n\n"
             "Provide your verdict on whether this evidence satisfies the question."
         ),
-    }
-    few_shot_response = {
+    },
+    {
         "role": "assistant",
         "content": VerdictOutput(
             compliance_status="qualitative",
@@ -122,14 +146,78 @@ def generate_verdict(
                 "topic entirely. Nothing here addresses encryption or quantum-resistant "
                 "algorithms, so there is no basis to judge compliance either way."
             ),
+            evidence_used=1,
         ).model_dump_json(),
-    }
+    },
+    {
+        "role": "user",
+        "content": (
+            "Question: If mobile, is the application available from a trusted source "
+            "(e.g., App Store, Google Play)?\n\n"
+            "Evidence:\n[Evidence 1]\n[ITAC-01] IT Accessibility\n"
+            "Has a third party expert conducted an accessibility audit of the most recent "
+            "version of your product?\nVendor Answer: No\n\n"
+            "Provide your verdict on whether this evidence satisfies the question."
+        ),
+    },
+    {
+        "role": "assistant",
+        "content": VerdictOutput(
+            compliance_status="qualitative",
+            confidence=0.1,
+            justification=(
+                "This evidence is about third-party accessibility audits, which is a related "
+                "IT topic but does not address app store / trusted source distribution at all. "
+                "A vendor answering 'No' to a different question is not evidence about this one — "
+                "there is no basis to judge compliance either way."
+            ),
+            evidence_used=1,
+        ).model_dump_json(),
+    },
+]
+
+
+def generate_verdict(
+    question: HECVATQuestion, assessment: Assessment, top_k: int = 3
+) -> tuple[VerdictOutput, EvidenceChunk | None]:
+    """Generate a compliance verdict for one HECVATQuestion within one Assessment.
+
+    Returns (verdict, cited_chunk). cited_chunk is whichever retrieved
+    EvidenceChunk the model actually reported using (evidence_used), with a
+    fallback to the top-ranked chunk if the model's index doesn't match a
+    real one shown to it — not blindly evidence[0] regardless of what the
+    model's justification discusses (see module docstring, fix #2).
+
+    Raises pydantic.ValidationError if the model still returns malformed
+    output after MAX_ATTEMPTS retries.
+    """
+    evidence_chunks = list(find_evidence_for_question(question, assessment, top_k=top_k))
+    prompt = _build_prompt(question, evidence_chunks)
+    top_chunk = evidence_chunks[0] if evidence_chunks else None
+
+    # Structural gate: if even the best-matched evidence is too weak, don't
+    # give the LLM a chance to reason its way into false confidence from
+    # thin material — force qualitative directly. See threshold comment above.
+    if top_chunk is not None and getattr(top_chunk, "distance", 0) > WEAK_EVIDENCE_DISTANCE_THRESHOLD:
+        return (
+            VerdictOutput(
+                compliance_status="qualitative",
+                confidence=0.1,
+                justification=(
+                    f"No sufficiently relevant evidence was found for this question "
+                    f"(best match distance {top_chunk.distance:.2f}, above the "
+                    f"{WEAK_EVIDENCE_DISTANCE_THRESHOLD} reliability threshold). "
+                    "Flagged for human review rather than guessed from weak evidence."
+                ),
+                evidence_used=0,
+            ),
+            None,
+        )
 
     last_error = None
     messages = [
         {"role": "system", "content": _SYSTEM_PROMPT},
-        few_shot_example,
-        few_shot_response,
+        *_FEW_SHOT_EXAMPLES,
         {"role": "user", "content": prompt},
     ]
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -141,7 +229,13 @@ def generate_verdict(
         )
         try:
             verdict = VerdictOutput.model_validate_json(response.message.content)
-            return verdict, top_chunk
+            # evidence_used is 1-indexed matching "[Evidence N]" labels;
+            # fall back to top_chunk if it's out of range or 0 (none used).
+            if evidence_chunks and 1 <= verdict.evidence_used <= len(evidence_chunks):
+                cited = evidence_chunks[verdict.evidence_used - 1]
+            else:
+                cited = top_chunk
+            return verdict, cited
         except Exception as e:  # malformed/non-conforming output
             last_error = e
             # Feed the bad response + the specific error back to the model

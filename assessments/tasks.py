@@ -1,4 +1,6 @@
 from celery import shared_task
+from django.utils import timezone
+
 from assessments.models import Assessment
 from assessments.orchestration import run_full_assessment
 
@@ -6,7 +8,27 @@ from assessments.orchestration import run_full_assessment
 @shared_task
 def run_assessment_task(assessment_id: int):
     assessment = Assessment.objects.get(pk=assessment_id)
-    summary = run_full_assessment(assessment)
+
+    # Bug found via full-scale testing: this task never touched
+    # Assessment.status at all — it stayed "pending" throughout a run,
+    # even once hundreds of real Verdict/Risk/ClarifyingQuestion rows had
+    # genuinely been created. Set it explicitly at start and end so the
+    # dashboard (and anyone polling the DB directly) can actually tell
+    # whether a run is in progress, finished, or never started.
+    assessment.status = "running"
+    assessment.save(update_fields=["status"])
+
+    try:
+        summary = run_full_assessment(assessment)
+    except Exception:
+        assessment.status = "failed"
+        assessment.save(update_fields=["status"])
+        raise
+
+    assessment.status = "complete"
+    assessment.completed_at = timezone.now()
+    assessment.save(update_fields=["status", "completed_at"])
+
     return {
         "total_questions": summary.total_questions,
         "already_done": summary.already_done,

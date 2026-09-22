@@ -6,4 +6,5 @@ urlpatterns = [
     path("assessments/<int:assessment_id>/", views.assessment_detail, name="assessment_detail"),
     path("assessments/<int:assessment_id>/run/", views.trigger_assessment, name="trigger_assessment"),
     path("assessments/<int:assessment_id>/status/", views.assessment_status, name="assessment_status"),
+    path("clarifying-questions/<int:cq_id>/answer/", views.answer_clarifying_question, name="answer_clarifying_question"),
 ]

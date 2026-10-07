@@ -26,6 +26,7 @@
         .card { border-top: 3px solid var(--mu-red); border-radius: 4px; }
         .table thead { background-color: var(--mu-red-dark); }
         .table thead th { color: white; }
+        tr:target { background-color: #FFF3CD; scroll-margin-top: 20px; }
     </style>
 </head>
 <body class="p-4">
@@ -45,12 +46,61 @@
         <div class="col"><div class="card p-3"><h3>{{ risks|length }}</h3><small>Risks Drafted</small></div></div>
     </div>
 
+    <!-- Key: explains every label shown on this page -->
+    <details class="card p-3 mb-4">
+        <summary><strong>Key: what the labels mean</strong></summary>
+        <div class="row mt-3">
+            <div class="col-md-6">
+                <h6>Compliance (HECVAT question)</h6>
+                <ul class="small">
+                    <li><strong>compliant</strong>: evidence explicitly shows the vendor meets the requirement</li>
+                    <li><strong>non_compliant</strong>: evidence explicitly shows the vendor does not</li>
+                    <li><strong>qualitative</strong>: evidence missing, unrelated or too weak to judge; needs human review</li>
+                    <li><strong>not_applicable</strong>: the question doesn't apply to this product</li>
+                </ul>
+                <h6>Policy alignment (Murdoch policy)</h6>
+                <ul class="small">
+                    <li><strong>aligned</strong>: a Murdoch clause covers this and the vendor meets it</li>
+                    <li><strong>misaligned</strong>: a Murdoch clause covers this and the vendor falls short</li>
+                    <li><strong>not_addressed</strong>: no Murdoch clause specifically covers this requirement</li>
+                    <li><strong>unclear</strong>: a relevant clause exists but the evidence can't confirm either way</li>
+                </ul>
+            </div>
+            <div class="col-md-6">
+                <h6>Risk rating (Murdoch Impact × Likelihood matrix)</h6>
+                <p class="small">
+                    <span class="badge bg-success">Low</span>
+                    <span class="badge bg-info text-dark">Minor</span>
+                    <span class="badge bg-warning text-dark">Medium</span>
+                    <span class="badge bg-danger bg-opacity-75">High</span>
+                    <span class="badge bg-danger">Very High</span>
+                </p>
+                <h6>Treatment</h6>
+                <ul class="small">
+                    <li><strong>mitigate</strong>: reduce the risk with controls</li>
+                    <li><strong>accept</strong>: acknowledge and tolerate it</li>
+                    <li><strong>transfer</strong>: shift it (e.g. insurance, contract)</li>
+                    <li><strong>avoid</strong>: don't proceed with the vendor or feature</li>
+                </ul>
+                <h6>Risk category</h6>
+                <p class="small">confidentiality, integrity, availability, privacy, compliance, vendor</p>
+                <h6>Clarifying questions</h6>
+                <p class="small"><strong>Open</strong>: awaiting a vendor answer. <strong>Answered</strong>: answer recorded and used when drafting the risk.</p>
+            </div>
+        </div>
+    </details>
+
     <h3>Risks</h3>
     <table class="table table-bordered">
-        <thead><tr><th>Category</th><th>Description</th><th>Rating</th><th>Treatment</th></tr></thead>
+        <thead><tr><th>Source question</th><th>Category</th><th>Description</th><th>Rating</th><th>Treatment</th></tr></thead>
         <tbody>
         {% for r in risks %}
             <tr>
+                <td>
+                    {% for v in r.source_verdicts.all %}
+                        <a href="#verdict-{{ v.pk }}">{{ v.question.question_id }}</a>{% if not forloop.last %}, {% endif %}
+                    {% empty %}—{% endfor %}
+                </td>
                 <td>{{ r.category }}</td>
                 <td>{{ r.description }}</td>
                 <td>
@@ -74,7 +124,10 @@
         </tbody>
     </table>
 
-    <h3>Clarifying Questions</h3>
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h3 class="mb-0">Clarifying Questions</h3>
+        <a href="{% url 'export_clarifying_questions' assessment.pk %}" class="btn btn-primary btn-sm">Download Word doc (open questions)</a>
+    </div>
     <div class="mb-4">
     {% for cq in clarifying_questions %}
         <div class="card p-3 mb-2">
@@ -101,7 +154,7 @@
         <thead><tr><th>Question</th><th>Compliance</th><th>Policy Alignment</th></tr></thead>
         <tbody>
         {% for v in verdicts %}
-            <tr><td>{{ v.question.question_id }}: {{ v.question.question_text|truncatechars:60 }}</td>
+            <tr id="verdict-{{ v.pk }}"><td>{{ v.question.question_id }}: {{ v.question.question_text|truncatechars:60 }}</td>
                 <td>{{ v.compliance_status }}</td><td>{{ v.policy_alignment|default:"—" }}</td></tr>
         {% endfor %}
         </tbody>

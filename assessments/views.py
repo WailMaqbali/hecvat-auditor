@@ -1,5 +1,8 @@
-from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, render, redirect
+import io
+
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from docx import Document
 
 from assessments.models import Assessment, Verdict, Risk, ClarifyingQuestion
 from assessments.tasks import run_assessment_task
@@ -36,7 +39,8 @@ def assessment_detail(request, assessment_id):
     """Show one assessment's full results: verdicts, risks, and clarifying questions."""
     assessment = get_object_or_404(Assessment, pk=assessment_id)
     verdicts = Verdict.objects.filter(assessment=assessment).select_related("question")
-    risks = Risk.objects.filter(assessment=assessment)
+    # prefetch avoids one extra query per risk row (source-question links)
+    risks = Risk.objects.filter(assessment=assessment).prefetch_related("source_verdicts__question")
     clarifying_questions = ClarifyingQuestion.objects.filter(assessment=assessment)
     return render(request, "assessments/detail.html", {
         "assessment": assessment,
@@ -58,3 +62,47 @@ def answer_clarifying_question(request, cq_id):
             cq.status = "answered"
             cq.save()
     return redirect("assessment_detail", assessment_id=cq.assessment.pk)
+
+
+def export_clarifying_questions(request, assessment_id):
+    """Download all OPEN clarifying questions as a Word doc to send to the vendor."""
+    assessment = get_object_or_404(Assessment, pk=assessment_id)
+    open_qs = ClarifyingQuestion.objects.filter(
+        assessment=assessment, status="open"
+    ).select_related("triggered_by_verdict__question")
+
+    doc = Document()
+    doc.add_heading(f"Clarifying Questions: {assessment.vendor.name}", level=1)
+    doc.add_paragraph(
+        "Our assessment could not be completed for the items below because the evidence "
+        "provided was missing, unclear or insufficient. Please answer each question in the "
+        "response box provided."
+    )
+
+    for i, cq in enumerate(open_qs, 1):
+        v = cq.triggered_by_verdict  # can be None (SET_NULL on delete)
+        ref = f" ({v.question.question_id})" if v else ""
+        doc.add_heading(f"Question {i}{ref}", level=2)
+
+        if v:  # show the original HECVAT question for context
+            p = doc.add_paragraph()
+            p.add_run("HECVAT question: ").bold = True
+            p.add_run(v.question.question_text)
+
+        p = doc.add_paragraph()
+        p.add_run("Our question: ").bold = True
+        p.add_run(cq.question_text)
+
+        # empty bordered box for the vendor to type into
+        table = doc.add_table(rows=1, cols=1)
+        table.style = "Table Grid"
+        table.rows[0].cells[0].text = "Vendor response:\n\n\n"
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    response = HttpResponse(
+        buf.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+    response["Content-Disposition"] = f'attachment; filename="clarifying_questions_{assessment.pk}.docx"'
+    return response

@@ -113,6 +113,7 @@ Rules:
 - controls should be concrete and specific to this gap, not generic advice like "improve security."
 - consequence MUST be a real, plain-English sentence explaining what could actually happen to Murdoch — NEVER the impact level and dimension restated as a label, whether alone (e.g. "Moderate - System & Process") or embedded inside a sentence template (e.g. "Murdoch may experience a Moderate - System & Process impact, as..."). Describe the actual concrete consequence, not the classification you already assigned it.
 - If a follow-up question and vendor answer are shown below, treat the answer as new evidence: assess whether it fully or partially resolves the original gap before drafting cause/consequence/controls. Do not recommend the vendor "provide" something already given in that answer — reference and build on it instead. If the answer only partially resolves the gap, say specifically what remains unaddressed.
+- Calibration: missing, vague or unclear evidence is MISSING INFORMATION, not proof the vendor fails. If the compliance verdict is "qualitative", likelihood must be "possible" or lower and impact must be "moderate" or lower. Use "likely" only when the evidence explicitly shows the vendor FAILS the requirement. Use "major" or "extreme" only when that failure would directly expose sensitive data or a core University system. When unsure, choose the lower level.
 - Respond only with the structured fields requested."""
 
 
@@ -148,6 +149,21 @@ def _build_prompt(verdict: Verdict) -> str:
     return "\n".join(parts)
 
 
+def _calibration_problem(verdict: Verdict, draft: RiskDraftOutput) -> str | None:
+    """Structural guard: a gap caused by missing evidence can't be rated as a likely/major failure.
+    Prompt rules alone didn't stop this (26 of 89 risks were major+likely), same lesson as the verdict distance gate."""
+    if verdict.compliance_status != "qualitative":
+        return None
+    issues = []
+    if draft.likelihood in ("likely", "almost_certain"):
+        issues.append('likelihood must be "possible" or lower, because missing evidence is not proof of failure')
+    if draft.impact in ("major", "extreme"):
+        issues.append('impact must be "moderate" or lower, because no evidence shows a failure')
+    if not issues:
+        return None
+    return "That rating is over-calibrated: " + "; ".join(issues) + ". Redraft, keeping the consequence text consistent with the new levels."
+
+
 def draft_risk(verdict: Verdict) -> Risk:
     """Draft and persist a Risk from one gap Verdict.
 
@@ -172,6 +188,16 @@ def draft_risk(verdict: Verdict) -> Risk:
         )
         try:
             draft = RiskDraftOutput.model_validate_json(response.message.content)
+            problem = _calibration_problem(verdict, draft)
+            if problem and attempt < MAX_ATTEMPTS:  # ask the model to redraft once
+                messages.append({"role": "assistant", "content": response.message.content})
+                messages.append({"role": "user", "content": problem})
+                continue
+            if problem:  # still over-rated on the last attempt, so clamp
+                if draft.likelihood in ("likely", "almost_certain"):
+                    draft.likelihood = "possible"
+                if draft.impact in ("major", "extreme"):
+                    draft.impact = "moderate"
             risk = Risk.objects.create(
                 assessment=verdict.assessment,
                 category=draft.category,

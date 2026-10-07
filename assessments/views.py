@@ -39,8 +39,10 @@ def assessment_detail(request, assessment_id):
     """Show one assessment's full results: verdicts, risks, and clarifying questions."""
     assessment = get_object_or_404(Assessment, pk=assessment_id)
     verdicts = Verdict.objects.filter(assessment=assessment).select_related("question")
-    # prefetch avoids one extra query per risk row (source-question links)
-    risks = Risk.objects.filter(assessment=assessment).prefetch_related("source_verdicts__question")
+    # prefetch avoids extra queries per risk row (source-question links + confidence score)
+    risks = Risk.objects.filter(assessment=assessment).prefetch_related(
+        "source_verdicts__question", "source_verdicts__clarifying_questions"
+    )
     clarifying_questions = ClarifyingQuestion.objects.filter(assessment=assessment)
     return render(request, "assessments/detail.html", {
         "assessment": assessment,

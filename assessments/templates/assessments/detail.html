@@ -86,13 +86,15 @@
                 <p class="small">confidentiality, integrity, availability, privacy, compliance, vendor</p>
                 <h6>Clarifying questions</h6>
                 <p class="small"><strong>Open</strong>: awaiting a vendor answer. <strong>Answered</strong>: answer recorded and used when drafting the risk.</p>
+                <h6>Confidence</h6>
+                <p class="small">How sure we are the gap is real (0-1). Based on the verdict's own confidence, whether evidence was cited, whether a Murdoch clause was breached, and whether an ambiguous question was answered. High ≥ 0.70, Medium ≥ 0.40, Low below that.</p>
             </div>
         </div>
     </details>
 
     <h3>Risks</h3>
     <table class="table table-bordered">
-        <thead><tr><th>Source question</th><th>Category</th><th>Description</th><th>Rating</th><th>Treatment</th></tr></thead>
+        <thead><tr><th>Source question</th><th>Category</th><th>Description</th><th>Rating</th><th>Treatment</th><th>Confidence</th></tr></thead>
         <tbody>
         {% for r in risks %}
             <tr>
@@ -119,6 +121,7 @@
                     {% endif %}
                 </td>
                 <td>{{ r.treatment }}</td>
+                <td><span class="badge text-bg-light border" title="Score {{ r.confidence_score|floatformat:2 }}">{{ r.confidence_level }} ({{ r.confidence_score|floatformat:2 }})</span></td>
             </tr>
         {% endfor %}
         </tbody>

@@ -202,7 +202,6 @@ class Verdict(models.Model):
         return f"{self.question} — {self.effective_status}"
 
 
-
 class InstitutionPolicy(models.Model):
     title = models.CharField(max_length=255)  # e.g. "ICT Security Policy"
     version_or_date = models.CharField(max_length=50, blank=True)
@@ -291,6 +290,32 @@ class Risk(models.Model):
                 compute_risk_rating(self.residual_impact, self.residual_likelihood), ""
             )
         return ""
+
+    @property
+    def confidence_score(self):
+        """0-1 heuristic: how sure are we this gap is real? Built from stored verdict data."""
+        verdicts = list(self.source_verdicts.all())  # uses prefetch, no extra queries
+        if not verdicts:
+            return 0.0
+        bases = []
+        for v in verdicts:
+            if v.compliance_status == "qualitative":
+                # verdict.confidence here means "sure it's unclear", so don't reuse it
+                answered = any(cq.status == "answered" for cq in v.clarifying_questions.all())
+                bases.append(0.55 if answered else 0.30)  # vendor self-report vs nothing
+            else:
+                bases.append(v.confidence if v.confidence is not None else 0.5)
+        score = sum(bases) / len(bases)
+        if any(v.cited_chunk_id is None for v in verdicts):
+            score -= 0.15  # no evidence cited
+        if any(v.policy_alignment == "misaligned" for v in verdicts):
+            score += 0.10  # confirmed against a specific Murdoch clause
+        return max(0.0, min(1.0, score))
+
+    @property
+    def confidence_level(self):
+        s = self.confidence_score
+        return "High" if s >= 0.70 else "Medium" if s >= 0.40 else "Low"
 
     def __str__(self):
         return f"{self.assessment.vendor.name} — {self.get_category_display()}: {self.description[:50]}"

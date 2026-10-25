@@ -1,6 +1,9 @@
 import io
 from collections import Counter
 
+from pathlib import Path
+
+from django.conf import settings
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -10,8 +13,9 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
-from assessments.models import Assessment, Verdict, Risk, ClarifyingQuestion
-from assessments.tasks import run_assessment_task
+from assessments.models import Assessment, ClarifyingQuestion, EvidenceChunk, Risk, Vendor, Verdict
+from assessments.pptx_export import build_assessment_pptx
+from assessments.tasks import ingest_evidence_task, run_assessment_task
 
 # Report styling: severity order + cell fill colours (match the dashboard badges)
 RATING_ORDER = {"Very High": 0, "High": 1, "Medium": 2, "Minor": 3, "Low": 4}
@@ -46,7 +50,7 @@ def assessment_list(request):
 
 
 def assessment_detail(request, assessment_id):
-    """Show one assessment's full results: verdicts, risks, and clarifying questions."""
+    """Show one assessment's full results: verdicts, risks, clarifying questions and evidence status."""
     assessment = get_object_or_404(Assessment, pk=assessment_id)
     verdicts = Verdict.objects.filter(assessment=assessment).select_related("question")
     # prefetch avoids extra queries per risk row (source-question links + confidence score)
@@ -54,6 +58,7 @@ def assessment_detail(request, assessment_id):
         "source_verdicts__question", "source_verdicts__clarifying_questions"
     )
     clarifying_questions = ClarifyingQuestion.objects.filter(assessment=assessment)
+    evidence = EvidenceChunk.objects.filter(assessment=assessment)
     return render(request, "assessments/detail.html", {
         "assessment": assessment,
         "verdicts": verdicts,
@@ -62,6 +67,11 @@ def assessment_detail(request, assessment_id):
         "total_verdicts": verdicts.count(),
         "compliant_count": verdicts.filter(compliance_status="compliant").count(),
         "gap_count": verdicts.filter(compliance_status__in=["non_compliant", "qualitative"]).count(),
+        # evidence panel
+        "evidence_count": evidence.count(),
+        "evidence_pending": evidence.filter(embedding__isnull=True).count(),
+        "evidence_files": list(evidence.values_list("source_document", flat=True).distinct()),
+        "upload_flag": request.GET.get("upload", ""),
     })
 
 
@@ -358,4 +368,79 @@ def export_risk_assessment(request, assessment_id):
         content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )
     response["Content-Disposition"] = f'attachment; filename="risk_assessment_{assessment.pk}.docx"'
+    return response
+
+
+def create_assessment(request):
+    """Form to start a new assessment (creates the Vendor + Assessment without the admin site)."""
+    if request.method == "POST":
+        name = request.POST.get("vendor_name", "").strip()
+        if name:
+            vendor = Vendor.objects.create(name=name, contact_email=request.POST.get("contact_email", "").strip())
+            hosting = request.POST.get("hosting_type", "")
+            if hosting not in dict(Assessment.HOSTING_TYPE_CHOICES):
+                hosting = ""  # ignore anything that isn't a real choice
+            assessment = Assessment.objects.create(vendor=vendor, hosting_type=hosting)
+            return redirect("assessment_detail", assessment_id=assessment.pk)
+    return render(request, "assessments/new.html", {"hosting_choices": Assessment.HOSTING_TYPE_CHOICES})
+
+
+def upload_evidence(request, assessment_id):
+    """Accept a completed HECVAT workbook (.xlsx) and queue its ingestion as a background task."""
+    assessment = get_object_or_404(Assessment, pk=assessment_id)
+    f = request.FILES.get("evidence_file")
+    if request.method == "POST" and f and f.name.lower().endswith(".xlsx"):
+        name = Path(f.name).name  # strip any path parts from the client-supplied name
+        folder = Path(settings.BASE_DIR) / "uploads" / f"assessment_{assessment.pk}"
+        folder.mkdir(parents=True, exist_ok=True)
+        dest = folder / name
+        with open(dest, "wb") as out:
+            for chunk in f.chunks():
+                out.write(chunk)
+        ingest_evidence_task.delay(assessment.pk, str(dest), name)
+        return redirect(f"/assessments/{assessment.pk}/?upload=queued")
+    return redirect(f"/assessments/{assessment.pk}/?upload=invalid")
+
+
+def export_assessment_pptx(request, assessment_id):
+    """Download a PowerPoint summary of the assessment."""
+    assessment = get_object_or_404(Assessment, pk=assessment_id)
+    verdicts = Verdict.objects.filter(assessment=assessment)
+    risks = sorted(
+        Risk.objects.filter(assessment=assessment).prefetch_related(
+            "source_verdicts__question", "source_verdicts__clarifying_questions"
+        ),
+        key=lambda r: (RATING_ORDER.get(r.rating, 9), -r.confidence_score),  # severity, then confidence
+    )
+    risk_rows = [
+        {
+            "ref": f"R{i}",
+            "question_ids": [v.question.question_id for v in r.source_verdicts.all()],
+            "description": r.description,
+            "rating": r.rating,
+            "category": r.get_category_display(),
+            "confidence_level": r.confidence_level,
+            "confidence_score": r.confidence_score,
+            "treatment": r.get_treatment_display() or "",
+        }
+        for i, r in enumerate(risks, 1)
+    ]
+    cqs = ClarifyingQuestion.objects.filter(assessment=assessment)
+    deck = build_assessment_pptx(
+        vendor_name=assessment.vendor.name,
+        date_str=timezone.localdate().strftime("%d %B %Y"),
+        stats={
+            "questions": verdicts.count(),
+            "compliant": verdicts.filter(compliance_status="compliant").count(),
+            "gaps": verdicts.filter(compliance_status__in=["non_compliant", "qualitative"]).count(),
+        },
+        risks=risk_rows,
+        open_cqs=cqs.filter(status="open").count(),
+        answered_cqs=cqs.filter(status="answered").count(),
+    )
+    response = HttpResponse(
+        deck,
+        content_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    )
+    response["Content-Disposition"] = f'attachment; filename="risk_assessment_{assessment.pk}.pptx"'
     return response

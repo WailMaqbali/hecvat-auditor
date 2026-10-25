@@ -37,3 +37,13 @@ def run_assessment_task(assessment_id: int):
         "risks_drafted": summary.risks_drafted,
         "errors": [(qid, str(e)) for qid, e in summary.errors],
     }
+
+
+@shared_task
+def ingest_evidence_task(assessment_id: int, file_path: str, source_name: str):
+    """Parse an uploaded completed-HECVAT workbook, store it as evidence and embed it."""
+    from assessments.evidence_upload import ingest_hecvat_workbook  # local import keeps worker start-up light
+
+    assessment = Assessment.objects.get(pk=assessment_id)
+    chunks, warnings = ingest_hecvat_workbook(assessment, file_path, source_name)
+    return {"chunks": chunks, "warnings": warnings}

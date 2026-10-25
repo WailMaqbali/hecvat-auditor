@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>New Assessment</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root { --mu-red: #C8102E; --mu-red-dark: #8E0B21; }
+        body { background-color: #F7F7F8; }
+        h1 { color: var(--mu-red-dark); border-bottom: 3px solid var(--mu-red); padding-bottom: 12px; }
+        .btn-primary { background-color: var(--mu-red); border-color: var(--mu-red); }
+        .btn-primary:hover { background-color: var(--mu-red-dark); border-color: var(--mu-red-dark); }
+        .card { border-top: 3px solid var(--mu-red); border-radius: 4px; }
+    </style>
+</head>
+<body class="p-4">
+<div class="p-3 mb-4 text-white" style="background: linear-gradient(90deg, #8E0B21, #C8102E);">
+    <strong style="font-size: 1.3rem;">CipherSix</strong>
+    <span class="ms-2 opacity-75">HECVAT Vendor Security Assessment</span>
+</div>
+<div class="container" style="max-width: 640px;">
+    <a href="{% url 'assessment_list' %}">&larr; All Assessments</a>
+    <h1>New Assessment</h1>
+    <form method="post" class="card p-4 mt-4">
+        {% csrf_token %}
+        <div class="mb-3">
+            <label class="form-label" for="vendor_name"><strong>Vendor name</strong></label>
+            <input type="text" id="vendor_name" name="vendor_name" class="form-control" required maxlength="255">
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="contact_email">Vendor contact email <span class="text-muted">(optional)</span></label>
+            <input type="email" id="contact_email" name="contact_email" class="form-control">
+        </div>
+        <div class="mb-4">
+            <label class="form-label" for="hosting_type">Hosting / infrastructure type <span class="text-muted">(optional)</span></label>
+            <select id="hosting_type" name="hosting_type" class="form-select">
+                <option value="">Not specified</option>
+                {% for value, label in hosting_choices %}
+                    <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn btn-primary">Create assessment</button>
+        <p class="text-muted small mt-3 mb-0">Next you'll upload the vendor's completed HECVAT workbook, then run the assessment.</p>
+    </form>
+</div>
+</body>
+</html>

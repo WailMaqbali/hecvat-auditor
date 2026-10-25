@@ -46,6 +46,33 @@
         <div class="col"><div class="card p-3"><h3>{{ risks|length }}</h3><small>Risks Drafted</small></div></div>
     </div>
 
+    <!-- Evidence: upload the vendor's completed HECVAT, then run the assessment -->
+    <div class="card p-3 mb-4">
+        <h5 class="mb-2">Vendor evidence</h5>
+        {% if upload_flag == "queued" %}
+            <div class="alert alert-info py-2">Upload received and processing in the background. Refresh in a minute to see the chunk count.</div>
+        {% elif upload_flag == "invalid" %}
+            <div class="alert alert-danger py-2">Please choose a completed HECVAT workbook (.xlsx).</div>
+        {% endif %}
+        <p class="mb-2 small text-muted">
+            {% if evidence_count %}
+                {{ evidence_count }} evidence chunks loaded{% if evidence_pending %} ({{ evidence_pending }} still being embedded){% endif %} from:
+                {% for f in evidence_files %}<strong>{{ f }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}.
+            {% else %}
+                No evidence uploaded yet. Upload the vendor's completed HECVAT workbook to begin.
+            {% endif %}
+        </p>
+        <form method="post" action="{% url 'upload_evidence' assessment.pk %}" enctype="multipart/form-data" class="d-flex gap-2 mb-2">
+            {% csrf_token %}
+            <input type="file" name="evidence_file" accept=".xlsx" class="form-control" required>
+            <button type="submit" class="btn btn-primary text-nowrap">Upload evidence</button>
+        </form>
+        <div>
+            <button id="run-assessment-btn" class="btn btn-outline-secondary btn-sm" {% if not evidence_count or evidence_pending %}disabled{% endif %}>Run assessment</button>
+            <span class="small text-muted ms-2">{% if not evidence_count %}Upload evidence first.{% elif evidence_pending %}Waiting for embedding to finish.{% else %}Results appear below as questions are processed.{% endif %}</span>
+        </div>
+    </div>
+
     <!-- Key: explains every label shown on this page -->
     <details class="card p-3 mb-4">
         <summary><strong>Key: what the labels mean</strong></summary>
@@ -92,7 +119,13 @@
         </div>
     </details>
 
-    <h3>Risks</h3>
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h3 class="mb-0">Risks</h3>
+        <div class="d-flex gap-2">
+            <a href="{% url 'export_risk_assessment' assessment.pk %}" class="btn btn-primary btn-sm">Download risk assessment (Word)</a>
+            <a href="{% url 'export_assessment_pptx' assessment.pk %}" class="btn btn-primary btn-sm">Download summary (PowerPoint)</a>
+        </div>
+    </div>
     <table class="table table-bordered">
         <thead><tr><th>Source question</th><th>Category</th><th>Description</th><th>Rating</th><th>Treatment</th><th>Confidence</th></tr></thead>
         <tbody>
@@ -163,5 +196,14 @@
         </tbody>
     </table>
 </div>
+<script>
+const runBtn = document.getElementById("run-assessment-btn");
+if (runBtn) runBtn.addEventListener("click", async () => {
+    runBtn.disabled = true; runBtn.textContent = "Queuing…";
+    const resp = await fetch("{% url 'trigger_assessment' assessment.pk %}");
+    if (resp.ok) { window.location.href = "{% url 'assessment_detail' assessment.pk %}"; }
+    else { runBtn.textContent = "Failed, retry?"; runBtn.disabled = false; }
+});
+</script>
 </body>
 </html>

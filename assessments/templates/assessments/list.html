@@ -36,7 +36,13 @@
 <div class="container">
     <div class="d-flex justify-content-between align-items-center">
         <h1>HECVAT Vendor Assessments</h1>
-        <a href="{% url 'create_assessment' %}" class="btn btn-primary">New assessment</a>
+        <div class="d-flex gap-2">
+            <a href="{% url 'create_assessment' %}" class="btn btn-primary">New assessment</a>
+            <!-- Django logout must be a POST -->
+            <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+                <button class="btn btn-outline-secondary">Log out</button>
+            </form>
+        </div>
     </div>
     <table class="table table-striped mt-4">
         <thead><tr><th>Vendor</th><th>Status</th><th>Overall Risk</th><th></th><th></th></tr></thead>

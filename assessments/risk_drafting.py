@@ -113,13 +113,14 @@ Rules:
 - controls should be concrete and specific to this gap, not generic advice like "improve security."
 - consequence MUST be a real, plain-English sentence explaining what could actually happen to Murdoch — NEVER the impact level and dimension restated as a label, whether alone (e.g. "Moderate - System & Process") or embedded inside a sentence template (e.g. "Murdoch may experience a Moderate - System & Process impact, as..."). Describe the actual concrete consequence, not the classification you already assigned it.
 - If a follow-up question and vendor answer are shown below, treat the answer as new evidence: assess whether it fully or partially resolves the original gap before drafting cause/consequence/controls. Do not recommend the vendor "provide" something already given in that answer — reference and build on it instead. If the answer only partially resolves the gap, say specifically what remains unaddressed.
-- Calibration: missing, vague or unclear evidence is MISSING INFORMATION, not proof the vendor fails. If the compliance verdict is "qualitative", likelihood must be "possible" or lower and impact must be "moderate" or lower. Use "likely" only when the evidence explicitly shows the vendor FAILS the requirement. Use "major" or "extreme" only when that failure would directly expose sensitive data or a core University system. When unsure, choose the lower level.
+- Calibration: missing, vague or unclear evidence is MISSING INFORMATION, not proof the vendor fails. If the compliance verdict is "qualitative", likelihood must be "possible" or lower and impact must be "moderate" or lower. Use "likely" only when the evidence explicitly shows the vendor FAILS the requirement. Use "major" or "extreme" ONLY if the question is marked critical AND the failure would directly expose sensitive data or a core University system; for non-critical questions impact must be "moderate" or lower. When unsure, choose the lower level.
 - Respond only with the structured fields requested."""
 
 
 def _build_prompt(verdict: Verdict) -> str:
     parts = [f"HECVAT question: {verdict.question.question_text}"]
     parts.append(f"\nCompliance verdict: {verdict.compliance_status}\nReasoning: {verdict.justification}")
+    parts.append(f"HECVAT criticality: {'critical' if verdict.question.is_critical else 'not critical'}")
 
     if verdict.cited_chunk:
         parts.append(f"\nVendor evidence:\n{verdict.cited_chunk.text}")
@@ -150,15 +151,18 @@ def _build_prompt(verdict: Verdict) -> str:
 
 
 def _calibration_problem(verdict: Verdict, draft: RiskDraftOutput) -> str | None:
-    """Structural guard: a gap caused by missing evidence can't be rated as a likely/major failure.
-    Prompt rules alone didn't stop this (26 of 89 risks were major+likely), same lesson as the verdict distance gate."""
-    if verdict.compliance_status != "qualitative":
-        return None
+    """Structural guard against over-rating. Prompt rules alone didn't stop it (26 of 89 risks were major+likely
+    = Very High), same lesson as the verdict distance gate.
+    - missing evidence (qualitative) is not proof of failure -> likelihood <= possible
+    - major/extreme impact only for critical questions with real evidence of failure"""
+    missing = verdict.compliance_status == "qualitative"
+    non_critical = not verdict.question.is_critical
     issues = []
-    if draft.likelihood in ("likely", "almost_certain"):
+    if missing and draft.likelihood in ("likely", "almost_certain"):
         issues.append('likelihood must be "possible" or lower, because missing evidence is not proof of failure')
-    if draft.impact in ("major", "extreme"):
-        issues.append('impact must be "moderate" or lower, because no evidence shows a failure')
+    if draft.impact in ("major", "extreme") and (missing or non_critical):
+        why = "no evidence shows a failure" if missing else "this HECVAT question is not marked critical"
+        issues.append(f'impact must be "moderate" or lower, because {why}')
     if not issues:
         return None
     return "That rating is over-calibrated: " + "; ".join(issues) + ". Redraft, keeping the consequence text consistent with the new levels."

@@ -16,7 +16,7 @@ from docx.shared import Cm, Pt, RGBColor
 from assessments.gaps import scope_stats
 from assessments.models import Assessment, ClarifyingQuestion, EvidenceChunk, Risk, Vendor, Verdict
 from assessments.pptx_export import build_assessment_pptx
-from assessments.tasks import ingest_evidence_task, run_assessment_task
+from assessments.tasks import ingest_evidence_task, process_answer_task, run_assessment_task
 
 # Report styling: severity order + cell fill colours (match the dashboard badges)
 RATING_ORDER = {"Very High": 0, "High": 1, "Medium": 2, "Minor": 3, "Low": 4}
@@ -61,7 +61,9 @@ def assessment_detail(request, assessment_id):
     risks = Risk.objects.filter(assessment=assessment).prefetch_related(
         "source_verdicts__question", "source_verdicts__clarifying_questions"
     )
-    clarifying_questions = ClarifyingQuestion.objects.filter(assessment=assessment).select_related("answered_by")
+    clarifying_questions = ClarifyingQuestion.objects.filter(assessment=assessment).select_related(
+        "answered_by", "triggered_by_verdict"
+    )
     evidence = EvidenceChunk.objects.filter(assessment=assessment)
     stats = scope_stats(verdicts)  # in-scope numbers, so they match the risks shown
     return render(request, "assessments/detail.html", {
@@ -81,7 +83,7 @@ def assessment_detail(request, assessment_id):
 
 
 def answer_clarifying_question(request, cq_id):
-    """Save a vendor's answer to an open clarifying question."""
+    """Save a vendor's answer to an open clarifying question, then queue the follow-up job."""
     cq = get_object_or_404(ClarifyingQuestion, pk=cq_id)
     if request.method == "POST":
         cq.user_answer = request.POST.get("answer", "").strip()
@@ -90,6 +92,7 @@ def answer_clarifying_question(request, cq_id):
             cq.answered_by = request.user  # who recorded the answer
             cq.answered_at = timezone.now()  # was never being set before
             cq.save()
+            process_answer_task.delay(cq.pk)  # judge the answer, then resolve the gap or draft a risk
     return redirect("assessment_detail", assessment_id=cq.assessment.pk)
 
 

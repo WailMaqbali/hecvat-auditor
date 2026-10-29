@@ -117,7 +117,7 @@
                 <h6>Risk category</h6>
                 <p class="small">confidentiality, integrity, availability, privacy, compliance</p>
                 <h6>Clarifying questions</h6>
-                <p class="small"><strong>Open</strong>: awaiting a vendor answer. <strong>Answered</strong>: answer recorded and used when drafting the risk.</p>
+                <p class="small"><strong>Open</strong>: awaiting a vendor answer. <strong>Answered</strong>: the answer is checked automatically. If it closes the gap, no risk is raised. Otherwise a risk is drafted using the answer.</p>
                 <h6>Confidence</h6>
                 <p class="small">How sure we are the gap is real (0-1). Based on the verdict's own confidence, whether evidence was cited, whether a Murdoch clause was breached, and whether an ambiguous question was answered. High ≥ 0.70, Medium ≥ 0.40, Low below that.</p>
             </div>
@@ -177,6 +177,7 @@
                 <span class="badge bg-success mb-2" style="width: fit-content;">Answered</span>
                 <p class="text-muted mb-0"><strong>Answer:</strong> {{ cq.user_answer }}</p>
                 <p class="small text-muted mb-0">Answered by {{ cq.answered_by.username|default:"—" }}{% if cq.answered_at %} on {{ cq.answered_at|date:"d M Y H:i" }}{% endif %}</p>
+                {% if cq.triggered_by_verdict.analyst_notes %}<p class="small mb-0 mt-1"><em>{{ cq.triggered_by_verdict.analyst_notes }}</em></p>{% endif %}
             {% else %}
                 <span class="badge bg-secondary mb-2" style="width: fit-content;">Open</span>
                 <form method="post" action="{% url 'answer_clarifying_question' cq.pk %}">

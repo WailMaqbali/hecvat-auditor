@@ -47,3 +47,11 @@ def ingest_evidence_task(assessment_id: int, file_path: str, source_name: str):
     assessment = Assessment.objects.get(pk=assessment_id)
     chunks, warnings = ingest_hecvat_workbook(assessment, file_path, source_name)
     return {"chunks": chunks, "warnings": warnings}
+
+
+@shared_task
+def process_answer_task(cq_id: int):
+    """Judge a vendor's clarifying answer, then resolve the gap or draft a risk."""
+    from assessments.answer_review import process_answer  # local import keeps worker start-up light
+
+    return process_answer(cq_id)

@@ -21,6 +21,9 @@ are always out of scope for Murdoch. Case-specific modules (consultants,
 on-premise, card payments) are in scope only when the vendor's own START HERE
 "Required Questions" answer says they apply (see _CASE_TRIGGERS); with no
 answer found they stay out.
+
+A gap closed by a vendor's clarifying answer (compliant_override="mark_compliant",
+set by answer_review.py) no longer counts as a gap.
 """
 from __future__ import annotations
 
@@ -94,7 +97,7 @@ def identify_gaps(assessment: Assessment) -> QuerySet[Verdict]:
     return _in_scope_verdicts(Verdict.objects.filter(assessment=assessment), assessment).filter(
         Q(compliance_status__in=_COMPLIANCE_GAP_STATUSES)
         | Q(policy_alignment__in=_ALIGNMENT_GAP_STATUSES)
-    )
+    ).exclude(compliant_override="mark_compliant")  # gap closed by a vendor answer
 
 
 def identify_needs_clarification(assessment: Assessment) -> QuerySet[Verdict]:
@@ -121,10 +124,11 @@ def scope_stats(verdicts: QuerySet) -> dict:
     """Headline report numbers, limited to in-scope questions so they reconcile with the risks and questions shown."""
     first = verdicts.first()  # all verdicts passed in belong to one assessment
     scoped = _in_scope_verdicts(verdicts, first.assessment if first else None)
+    resolved = Q(compliant_override="mark_compliant")  # gap closed by a vendor answer
     return {
         "questions": scoped.count(),
-        "compliant": scoped.filter(compliance_status="compliant").count(),
+        "compliant": scoped.filter(Q(compliance_status="compliant") | resolved).count(),
         "gaps": scoped.filter(
             Q(compliance_status__in=_COMPLIANCE_GAP_STATUSES) | Q(policy_alignment__in=_ALIGNMENT_GAP_STATUSES)
-        ).count(),
+        ).exclude(resolved).count(),
     }

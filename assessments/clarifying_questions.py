@@ -138,7 +138,7 @@ def generate_clarifying_question(verdict: Verdict) -> ClarifyingQuestion:
             model=MODEL_NAME,
             messages=messages,
             format=ClarifyingQuestionOutput.model_json_schema(),
-            options={"temperature": 0},
+            options={"temperature": 0, "num_predict" : 1024},
         )
         try:
             result = ClarifyingQuestionOutput.model_validate_json(response.message.content)

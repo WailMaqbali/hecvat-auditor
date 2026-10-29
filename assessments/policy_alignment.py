@@ -187,7 +187,7 @@ def check_policy_alignment(
             model=MODEL_NAME,
             messages=messages,
             format=PolicyAlignmentOutput.model_json_schema(),
-            options={"temperature": 0},
+            options={"temperature": 0, "num_predict" : 1024},
         )
         try:
             result = PolicyAlignmentOutput.model_validate_json(response.message.content)

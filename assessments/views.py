@@ -13,6 +13,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+from assessments.gaps import scope_stats
 from assessments.models import Assessment, ClarifyingQuestion, EvidenceChunk, Risk, Vendor, Verdict
 from assessments.pptx_export import build_assessment_pptx
 from assessments.tasks import ingest_evidence_task, run_assessment_task
@@ -59,14 +60,15 @@ def assessment_detail(request, assessment_id):
     )
     clarifying_questions = ClarifyingQuestion.objects.filter(assessment=assessment)
     evidence = EvidenceChunk.objects.filter(assessment=assessment)
+    stats = scope_stats(verdicts)  # in-scope numbers, so they match the risks shown
     return render(request, "assessments/detail.html", {
         "assessment": assessment,
         "verdicts": verdicts,
         "risks": risks,
         "clarifying_questions": clarifying_questions,
-        "total_verdicts": verdicts.count(),
-        "compliant_count": verdicts.filter(compliance_status="compliant").count(),
-        "gap_count": verdicts.filter(compliance_status__in=["non_compliant", "qualitative"]).count(),
+        "total_verdicts": stats["questions"],
+        "compliant_count": stats["compliant"],
+        "gap_count": stats["gaps"],
         # evidence panel
         "evidence_count": evidence.count(),
         "evidence_pending": evidence.filter(embedding__isnull=True).count(),
@@ -244,11 +246,11 @@ def export_risk_assessment(request, assessment_id):
 
     # ---- 1. executive summary ----
     doc.add_heading("1. Executive summary", level=1)
+    s = scope_stats(verdicts)  # in-scope numbers, so they reconcile with the risks below
     summary_rows = [
-        ("Questions assessed", verdicts.count()),
-        ("Compliant", verdicts.filter(compliance_status="compliant").count()),
-        ("Gaps found (non-compliant or needs review)",
-         verdicts.filter(compliance_status__in=["non_compliant", "qualitative"]).count()),
+        ("Questions assessed", s["questions"]),
+        ("Compliant", s["compliant"]),
+        ("Gaps found (non-compliant or needs review)", s["gaps"]),
         ("Risks drafted", len(risks)),
         ("Highest risk rating", highest),
         ("Clarifying questions still open", open_cqs),
@@ -429,11 +431,7 @@ def export_assessment_pptx(request, assessment_id):
     deck = build_assessment_pptx(
         vendor_name=assessment.vendor.name,
         date_str=timezone.localdate().strftime("%d %B %Y"),
-        stats={
-            "questions": verdicts.count(),
-            "compliant": verdicts.filter(compliance_status="compliant").count(),
-            "gaps": verdicts.filter(compliance_status__in=["non_compliant", "qualitative"]).count(),
-        },
+        stats=scope_stats(verdicts),  # in-scope numbers, so they reconcile with the risks
         risks=risk_rows,
         open_cqs=cqs.filter(status="open").count(),
         answered_cqs=cqs.filter(status="answered").count(),

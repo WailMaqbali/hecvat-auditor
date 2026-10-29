@@ -10,7 +10,7 @@ this matters" narrative).
 Only meaningful for gap Verdicts — either:
   - definitive (non_compliant / misaligned) — ready immediately, see
     gaps.identify_ready_for_risk(), or
-  - ambiguous (qualitative / unclear) with an ANSWERED ClarifyingQuestion —
+  - ambiguous (qualitative) with an ANSWERED ClarifyingQuestion —
     per the session's design decision, drafting should wait for the answer
     rather than proceed on evidence already flagged as insufficient.
 
@@ -56,7 +56,7 @@ Rare (<5%) — highly unlikely, close to impossible"""
 
 
 class RiskDraftOutput(BaseModel):
-    category: Literal["confidentiality", "integrity", "availability", "privacy", "compliance", "vendor"]
+    category: Literal["confidentiality", "integrity", "availability", "privacy", "compliance"]  # "vendor" removed: the model always picked it
     description: str = Field(description="What the risk is, in plain terms")
     cause: str = Field(description="What in the evidence/gap gives rise to this risk")
     consequence: str = Field(description="What could happen to Murdoch as a result, grounded in the cited policy clause where one exists")
@@ -113,7 +113,9 @@ Rules:
 - controls should be concrete and specific to this gap, not generic advice like "improve security."
 - consequence MUST be a real, plain-English sentence explaining what could actually happen to Murdoch — NEVER the impact level and dimension restated as a label, whether alone (e.g. "Moderate - System & Process") or embedded inside a sentence template (e.g. "Murdoch may experience a Moderate - System & Process impact, as..."). Describe the actual concrete consequence, not the classification you already assigned it.
 - If a follow-up question and vendor answer are shown below, treat the answer as new evidence: assess whether it fully or partially resolves the original gap before drafting cause/consequence/controls. Do not recommend the vendor "provide" something already given in that answer — reference and build on it instead. If the answer only partially resolves the gap, say specifically what remains unaddressed.
-- Calibration: missing, vague or unclear evidence is MISSING INFORMATION, not proof the vendor fails. If the compliance verdict is "qualitative", likelihood must be "possible" or lower and impact must be "moderate" or lower. Use "likely" only when the evidence explicitly shows the vendor FAILS the requirement. Use "major" or "extreme" ONLY if the question is marked critical AND the failure would directly expose sensitive data or a core University system; for non-critical questions impact must be "moderate" or lower. When unsure, choose the lower level.
+- Calibration: missing, vague or unclear evidence is MISSING INFORMATION, not proof the vendor fails. If the compliance verdict is "qualitative", impact must be "moderate" or lower. Use "major" or "extreme" ONLY if the question is marked critical AND the failure would directly expose sensitive data or a core University system; for non-critical questions impact must be "moderate" or lower. When unsure, choose the lower level.
+- Likelihood: a questionnaire gap is never proof of an incident. Use "possible" at most; "likely" and "almost_certain" are not allowed.
+- category: pick the single property most affected. confidentiality = data exposure or access control; integrity = unauthorised change or weak change control; availability = outages, backup, continuity; privacy = personal-data handling; compliance = missing certifications, audits or regulatory duties.
 - Respond only with the structured fields requested."""
 
 
@@ -151,18 +153,20 @@ def _build_prompt(verdict: Verdict) -> str:
 
 
 def _calibration_problem(verdict: Verdict, draft: RiskDraftOutput) -> str | None:
-    """Structural guard against over-rating. Prompt rules alone didn't stop it (26 of 89 risks were major+likely
-    = Very High), same lesson as the verdict distance gate.
-    - missing evidence (qualitative) is not proof of failure -> likelihood <= possible
-    - major/extreme impact only for critical questions with real evidence of failure"""
+    """Structural guard against over-rating. Prompt rules alone didn't stop it, same lesson as the verdict distance gate.
+    - a questionnaire gap is never proof of an incident -> likelihood <= possible
+    - major impact only for critical questions with real evidence of failure
+    - "extreme" is never justified by a questionnaire answer"""
     missing = verdict.compliance_status == "qualitative"
     non_critical = not verdict.question.is_critical
     issues = []
-    if missing and draft.likelihood in ("likely", "almost_certain"):
-        issues.append('likelihood must be "possible" or lower, because missing evidence is not proof of failure')
+    if draft.likelihood in ("likely", "almost_certain"):
+        issues.append('likelihood must be "possible" or lower, because a questionnaire gap is not proof of an incident')
     if draft.impact in ("major", "extreme") and (missing or non_critical):
         why = "no evidence shows a failure" if missing else "this HECVAT question is not marked critical"
         issues.append(f'impact must be "moderate" or lower, because {why}')
+    elif draft.impact == "extreme":
+        issues.append('impact must be "major" or lower, because "extreme" is reserved for unrecoverable loss of all University data')
     if not issues:
         return None
     return "That rating is over-calibrated: " + "; ".join(issues) + ". Redraft, keeping the consequence text consistent with the new levels."
@@ -188,7 +192,7 @@ def draft_risk(verdict: Verdict) -> Risk:
             model=MODEL_NAME,
             messages=messages,
             format=RiskDraftOutput.model_json_schema(),
-            options={"temperature": 0},
+            options={"temperature": 0, "num_predict": 1024},  # cap output so a looping generation can't hang the run
         )
         try:
             draft = RiskDraftOutput.model_validate_json(response.message.content)
@@ -198,9 +202,13 @@ def draft_risk(verdict: Verdict) -> Risk:
                 messages.append({"role": "user", "content": problem})
                 continue
             if problem:  # still over-rated on the last attempt, so clamp
+                missing = verdict.compliance_status == "qualitative"
+                non_critical = not verdict.question.is_critical
                 if draft.likelihood in ("likely", "almost_certain"):
                     draft.likelihood = "possible"
-                if draft.impact in ("major", "extreme"):
+                if draft.impact == "extreme":
+                    draft.impact = "major"
+                if draft.impact == "major" and (missing or non_critical):
                     draft.impact = "moderate"
             risk = Risk.objects.create(
                 assessment=verdict.assessment,

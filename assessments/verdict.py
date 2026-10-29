@@ -38,9 +38,15 @@ found three distinct problems, fixed here:
      two rounds of added worked examples didn't fix this reliably, added a
      structural distance-based gate instead: below a similarity threshold,
      skip the LLM call entirely and return "qualitative" directly.
+  5. "No" is not always a failure (e.g. "Have you had a breach?" -> No is the
+     GOOD answer), and the LLM kept treating every "No" as non-compliant.
+     When the retrieved evidence includes the vendor's own answer to THIS
+     exact question, compare it with HECVATQuestion.compliant_response in
+     code instead of asking the LLM. The LLM is only the fallback.
 """
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 import ollama
@@ -177,6 +183,49 @@ _FEW_SHOT_EXAMPLES = [
 ]
 
 
+def _direct_answer_verdict(question: HECVATQuestion, evidence_chunks) -> tuple[VerdictOutput, EvidenceChunk] | None:
+    """If the vendor's own answer to THIS exact question is in the evidence, judge it in code.
+
+    Compares "Vendor Answer: X" with HECVATQuestion.compliant_response, so a "No" that is
+    the expected answer (e.g. "Have you had a breach?") is compliant, not a failure.
+    Returns None (fall back to the LLM) when there is no exact-ID chunk, no expected
+    response, or the answer isn't a plain Yes/No.
+    """
+    expected = (question.compliant_response or "").strip().lower()
+    if not expected:
+        return None
+    tag = f"[{question.question_id}]"
+    for chunk in evidence_chunks:
+        if not chunk.text.lstrip().startswith(tag):  # must be the vendor's answer to this exact question
+            continue
+        m = re.search(r"Vendor Answer:\s*(.+)", chunk.text)
+        if not m:
+            return None
+        answer = m.group(1).strip().lower()
+        if answer in ("n/a", "na", "not applicable"):
+            return None  # let the LLM / reviewer decide applicability
+        if answer not in ("yes", "no"):
+            return None  # free text or blank, not a clean answer
+        expected_set = set(re.split(r"\s*(?:/|,|\bor\b)\s*", expected))
+        if answer in expected_set:
+            status, why = "compliant", "matches"
+        else:
+            status, why = "non_compliant", "differs from"
+        return (
+            VerdictOutput(
+                compliance_status=status,
+                confidence=0.95,
+                justification=(
+                    f"The vendor answered '{m.group(1).strip()}' to this exact question, which {why} "
+                    f"the HECVAT expected response ('{question.compliant_response}')."
+                ),
+                evidence_used=1,
+            ),
+            chunk,
+        )
+    return None
+
+
 def generate_verdict(
     question: HECVATQuestion, assessment: Assessment, top_k: int = 3
 ) -> tuple[VerdictOutput, EvidenceChunk | None]:
@@ -194,6 +243,12 @@ def generate_verdict(
     evidence_chunks = list(find_evidence_for_question(question, assessment, top_k=top_k))
     prompt = _build_prompt(question, evidence_chunks)
     top_chunk = evidence_chunks[0] if evidence_chunks else None
+
+    # Structural shortcut: the vendor's own answer to this exact question, judged against
+    # the HECVAT expected response in code (see module docstring, fix #5).
+    direct = _direct_answer_verdict(question, evidence_chunks)
+    if direct is not None:
+        return direct
 
     # Structural gate: if even the best-matched evidence is too weak, don't
     # give the LLM a chance to reason its way into false confidence from
@@ -225,7 +280,7 @@ def generate_verdict(
             model=MODEL_NAME,
             messages=messages,
             format=VerdictOutput.model_json_schema(),
-            options={"temperature": 0},  # deterministic, per Ollama's own structured-output guidance
+            options={"temperature": 0, "num_predict": 1024},  # deterministic, per Ollama's own structured-output guidance
         )
         try:
             verdict = VerdictOutput.model_validate_json(response.message.content)

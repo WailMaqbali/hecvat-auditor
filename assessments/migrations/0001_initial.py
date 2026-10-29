@@ -3,6 +3,7 @@
 import django.db.models.deletion
 import pgvector.django.vector
 from django.db import migrations, models
+from pgvector.django import VectorExtension  # ADDED
 
 
 class Migration(migrations.Migration):
@@ -11,6 +12,7 @@ class Migration(migrations.Migration):
     dependencies = []
 
     operations = [
+        VectorExtension(),  # ADDED: CREATE EXTENSION IF NOT EXISTS vector
         migrations.CreateModel(
             name="Assessment",
             fields=[

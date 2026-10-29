@@ -1,25 +1,34 @@
 # assessments/clarifying_questions.py
 """
 Step 4 of the risk-assessment pipeline — generates a ClarifyingQuestion for
-a Verdict flagged as ambiguous (compliance_status="qualitative" and/or
-policy_alignment="unclear"). Only called for genuinely ambiguous results —
-a definitive non_compliant/misaligned result has nothing to clarify and
-goes straight to risk drafting instead (see gaps.identify_ready_for_risk).
+a Verdict flagged as ambiguous (compliance_status="qualitative"). Only called
+for genuinely ambiguous results — a definitive non_compliant/misaligned result
+has nothing to clarify and goes straight to risk drafting instead (see
+gaps.identify_ready_for_risk).
 
-A verdict can be ambiguous on both layers at once (e.g. compliance
-qualitative AND policy alignment unclear) — this generates ONE combined
-question addressing whichever is unresolved, rather than sending a vendor
-two separate, possibly overlapping questions.
+The question is sent to the VENDOR, so it only ever talks about the vendor's
+own evidence. Our internal checks (Murdoch policy matching, similarity
+distances, thresholds) are deliberately kept out of the prompt and rejected
+from the output: policy alignment "unclear" is our uncertainty, not something
+the vendor can answer (see gaps.py).
 """
 from __future__ import annotations
 
+import re
+
 import ollama
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from assessments.models import ClarifyingQuestion, Verdict
 
 MODEL_NAME = "llama3.1:8b"
 MAX_ATTEMPTS = 2
+
+# Words that mean our internal reasoning leaked into a vendor-facing question.
+_INTERNAL_TERMS = re.compile(r"\b(murdoch|clauses?|alignment|distance|threshold|policy does not)\b", re.IGNORECASE)
+# The weak-evidence gate in verdict.py writes technical wording into the justification; replace it before prompting.
+_GATE_MARKER = "reliability threshold"
+_GATE_NEUTRAL = "No relevant vendor evidence was found for this question."
 
 
 class ClarifyingQuestionOutput(BaseModel):
@@ -28,8 +37,20 @@ class ClarifyingQuestionOutput(BaseModel):
         "phrased for the vendor to answer directly, not restating the original HECVAT question verbatim."
     )
 
+    @field_validator("question_text")
+    @classmethod
+    def _no_internal_reasoning(cls, v):
+        # Real bug: a vendor-facing question said "the policy does not appear to address..." —
+        # our own policy-matching result, which the vendor can't answer and shouldn't see.
+        if _INTERNAL_TERMS.search(v):
+            raise ValueError(
+                "the question is sent to the vendor, so it must only refer to the vendor's own evidence — "
+                "do not mention Murdoch, policy clauses, alignment, distances or thresholds"
+            )
+        return v
 
-_SYSTEM_PROMPT = """You are drafting a follow-up question to send to a vendor, because their existing evidence was insufficient to judge compliance or policy alignment.
+
+_SYSTEM_PROMPT = """You are drafting a follow-up question to send to a vendor, because their existing evidence was insufficient to judge compliance.
 
 Rules:
 - Ask ONE specific, answerable question — not a restatement of the original HECVAT question with softer wording (e.g. "have you done X" rephrased as "can you confirm whether you have done X" is still a restatement, not a real follow-up).
@@ -38,6 +59,7 @@ Rules:
 - If NO evidence was retrieved at all, do not simply restate the original question more politely — decompose the vague ask into 2-3 concrete, checkable sub-points a vendor can answer directly.
 - If ambiguity exists on more than one point, ask a single question that covers the most important missing piece, or a compound question that addresses both concisely — do not generate multiple separate questions.
 - Do not ask about anything the evidence already answered clearly.
+- The vendor will read this question. Only talk about the vendor's own evidence and product. NEVER mention Murdoch University, its policies or clauses, policy alignment, similarity scores, thresholds or any internal check.
 - Respond only with the structured field requested."""
 
 # Worked examples, same reasoning as the fixes in verdict.py and
@@ -108,12 +130,13 @@ def _build_prompt(verdict: Verdict) -> str:
         parts.append(f"\nVendor's existing evidence:\n{verdict.cited_chunk.text}")
 
     if verdict.compliance_status == "qualitative":
-        parts.append(f"\nWhy this is unresolved (compliance check): {verdict.justification}")
+        why = verdict.justification
+        if _GATE_MARKER in why:  # weak-evidence gate wording is internal, don't show it to the model
+            why = _GATE_NEUTRAL
+        parts.append(f"\nWhy this is unresolved (compliance check): {why}")
 
-    if verdict.policy_alignment == "unclear":
-        parts.append(
-            f"\nWhy this is unresolved (Murdoch policy alignment check): {verdict.policy_alignment_justification}"
-        )
+    # Deliberately NO Murdoch-policy section here: policy alignment "unclear" is our own
+    # uncertainty, and putting it in the prompt made it leak into vendor-facing questions.
 
     parts.append("\nDraft the follow-up question.")
     return "\n".join(parts)
@@ -123,7 +146,7 @@ def generate_clarifying_question(verdict: Verdict) -> ClarifyingQuestion:
     """Generate and persist a ClarifyingQuestion for one ambiguous Verdict.
 
     Only meaningful for verdicts where compliance_status == "qualitative"
-    and/or policy_alignment == "unclear" — see module docstring.
+    — see module docstring.
     """
     prompt = _build_prompt(verdict)
 
@@ -138,7 +161,7 @@ def generate_clarifying_question(verdict: Verdict) -> ClarifyingQuestion:
             model=MODEL_NAME,
             messages=messages,
             format=ClarifyingQuestionOutput.model_json_schema(),
-            options={"temperature": 0, "num_predict" : 1024},
+            options={"temperature": 0, "num_predict": 1024},
         )
         try:
             result = ClarifyingQuestionOutput.model_validate_json(response.message.content)

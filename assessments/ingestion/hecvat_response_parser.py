@@ -10,27 +10,30 @@ a given vendor used.
 Format detection is by sheet name:
   - Lite: a single "HECVAT - Lite | Vendor Response" sheet holding every
     category stacked in one place.
-  - Full: questions spread across separate per-module sheets (Organization,
-    Product, Infrastructure, IT Accessibility, Case-Specific, AI, Privacy),
-    matching HECVATQuestion.MODULE_CHOICES.
+  - Full: questions spread across separate per-module sheets (START HERE,
+    Organization, Product, Infrastructure, IT Accessibility, Case-Specific,
+    AI, Privacy), matching HECVATQuestion.MODULE_CHOICES plus the START HERE tab.
+
+START HERE is read too: it holds the company questions (COMP-*) and the
+"Required Questions" (REQU-*) whose answers decide which case-specific modules
+apply (see assessments/gaps.py _CASE_TRIGGERS). Before it was added, COMP-*
+answers were invisible to the pipeline and got asked of the vendor again.
 
 Validated against:
   - HECVAT-Lite: a real completed submission (Indiana University / NSSE) ->
     94 units, 0 warnings, correct section attribution throughout.
-  - HECVAT-Full: only the BLANK template (Blank_HECVAT416.xlsx) -> 326
-    unique question rows across the 7 module sheets, structurally correct
-    (IDs, sections, dedup all check out against known question structure).
-    NOT yet validated against a real completed Full submission, since none
-    was available — the answer/additional-info extraction path (columns C/D
-    actually containing vendor text) is unproven for this format. Re-check
-    against a real filled-in Full workbook before trusting it fully.
+  - HECVAT-Full: the BLANK template (Blank_HECVAT416.xlsx) -> 326 unique
+    question rows across the module sheets, structurally correct (IDs,
+    sections, dedup all check out against known question structure).
+  - HECVAT-Full, real completed submissions: Coursedog (v4.16) and Accredible
+    (v4.1.5) both parse and produce answers in columns C/D.
 
 Known limitations:
   - Full-format GNRL-* (and other) questions repeat across multiple module
-    sheets (e.g. Organization and Product both ask for Solution Name).
-    Only the first occurrence encountered is kept — later duplicates across
-    sheets are silently dropped, on the assumption they're always identical
-    boilerplate rather than sheet-specific answers. Revisit if that
+    sheets (e.g. START HERE, Organization and Product all ask for Solution
+    Name). Only the first occurrence encountered is kept — later duplicates
+    across sheets are silently dropped, on the assumption they're always
+    identical boilerplate rather than sheet-specific answers. Revisit if that
     assumption turns out to be wrong for a real completed workbook.
   - Section labels in the source sheets sometimes have leading/trailing
     whitespace (" General Information") — stripped on read.
@@ -57,6 +60,7 @@ _LITE_SHEET_PREFIXES = ("HECVAT - Lite",)
 # an exact-string list, so a future minor naming variant using this same
 # prefix doesn't silently fall through to "unrecognized format."
 _FULL_MODULE_SHEETS = [
+    "START HERE",  # company info + the "Required Questions" that decide which case-specific modules apply
     "Organization",
     "Product",
     "Infrastructure",

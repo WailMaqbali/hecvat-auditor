@@ -30,14 +30,18 @@
     </style>
 </head>
 <body class="p-4">
-<div class="p-3 mb-4 text-white" style="background: linear-gradient(90deg, #8E0B21, #C8102E);">
-    <strong style="font-size: 1.3rem;">CipherSix</strong>
-    <span class="ms-2 opacity-75">HECVAT Vendor Security Assessment</span>
+<div class="p-3 mb-4 text-white d-flex justify-content-between align-items-center" style="background: linear-gradient(90deg, #8E0B21, #C8102E);">
+    <div>
+        <strong style="font-size: 1.3rem;">CipherSix</strong>
+        <span class="ms-2 opacity-75">HECVAT Vendor Security Assessment</span>
+    </div>
+    <span class="small opacity-75">Signed in as {{ user.username }}</span>
 </div>
 <div class="container">
     <a href="{% url 'assessment_list' %}">&larr; All Assessments</a>
     <h1>{{ assessment.vendor.name }}</h1>
     <p class="text-muted">Status: {{ assessment.status }} · Overall Risk: {{ assessment.overall_risk_rating|default:"Not yet rated" }}</p>
+    <p class="text-muted small">Created by {{ assessment.created_by.username|default:"—" }} on {{ assessment.created_at|date:"d M Y H:i" }} · Last run by {{ assessment.run_by.username|default:"—" }}{% if assessment.run_at %} on {{ assessment.run_at|date:"d M Y H:i" }}{% endif %}</p>
 
     <div class="row text-center my-4">
         <div class="col"><div class="card p-3"><h3>{{ total_verdicts }}</h3><small>Questions Assessed</small></div></div>
@@ -62,6 +66,7 @@
                 No evidence uploaded yet. Upload the vendor's completed HECVAT workbook to begin.
             {% endif %}
         </p>
+        {% if assessment.evidence_uploaded_by %}<p class="small text-muted mb-2">Uploaded by {{ assessment.evidence_uploaded_by.username }} on {{ assessment.evidence_uploaded_at|date:"d M Y H:i" }}</p>{% endif %}
         <form method="post" action="{% url 'upload_evidence' assessment.pk %}" enctype="multipart/form-data" class="d-flex gap-2 mb-2">
             {% csrf_token %}
             <input type="file" name="evidence_file" accept=".xlsx" class="form-control" required>
@@ -110,7 +115,7 @@
                     <li><strong>avoid</strong>: don't proceed with the vendor or feature</li>
                 </ul>
                 <h6>Risk category</h6>
-                <p class="small">confidentiality, integrity, availability, privacy, compliance, vendor</p>
+                <p class="small">confidentiality, integrity, availability, privacy, compliance</p>
                 <h6>Clarifying questions</h6>
                 <p class="small"><strong>Open</strong>: awaiting a vendor answer. <strong>Answered</strong>: answer recorded and used when drafting the risk.</p>
                 <h6>Confidence</h6>
@@ -171,6 +176,7 @@
             {% if cq.status == "answered" %}
                 <span class="badge bg-success mb-2" style="width: fit-content;">Answered</span>
                 <p class="text-muted mb-0"><strong>Answer:</strong> {{ cq.user_answer }}</p>
+                <p class="small text-muted mb-0">Answered by {{ cq.answered_by.username|default:"—" }}{% if cq.answered_at %} on {{ cq.answered_at|date:"d M Y H:i" }}{% endif %}</p>
             {% else %}
                 <span class="badge bg-secondary mb-2" style="width: fit-content;">Open</span>
                 <form method="post" action="{% url 'answer_clarifying_question' cq.pk %}">

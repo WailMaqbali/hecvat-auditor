@@ -26,6 +26,9 @@ RATING_FILL = {"Very High": "C8102E", "High": "E57373", "Medium": "FFD54F", "Min
 def trigger_assessment(request, assessment_id):
     """Queue a full assessment run as a background Celery job."""
     assessment = get_object_or_404(Assessment, pk=assessment_id)
+    assessment.run_by = request.user  # who started the run
+    assessment.run_at = timezone.now()
+    assessment.save(update_fields=["run_by", "run_at"])
     result = run_assessment_task.delay(assessment.pk)
     return JsonResponse({
         "task_id": result.id,
@@ -58,7 +61,7 @@ def assessment_detail(request, assessment_id):
     risks = Risk.objects.filter(assessment=assessment).prefetch_related(
         "source_verdicts__question", "source_verdicts__clarifying_questions"
     )
-    clarifying_questions = ClarifyingQuestion.objects.filter(assessment=assessment)
+    clarifying_questions = ClarifyingQuestion.objects.filter(assessment=assessment).select_related("answered_by")
     evidence = EvidenceChunk.objects.filter(assessment=assessment)
     stats = scope_stats(verdicts)  # in-scope numbers, so they match the risks shown
     return render(request, "assessments/detail.html", {
@@ -84,6 +87,8 @@ def answer_clarifying_question(request, cq_id):
         cq.user_answer = request.POST.get("answer", "").strip()
         if cq.user_answer:
             cq.status = "answered"
+            cq.answered_by = request.user  # who recorded the answer
+            cq.answered_at = timezone.now()  # was never being set before
             cq.save()
     return redirect("assessment_detail", assessment_id=cq.assessment.pk)
 
@@ -382,7 +387,7 @@ def create_assessment(request):
             hosting = request.POST.get("hosting_type", "")
             if hosting not in dict(Assessment.HOSTING_TYPE_CHOICES):
                 hosting = ""  # ignore anything that isn't a real choice
-            assessment = Assessment.objects.create(vendor=vendor, hosting_type=hosting)
+            assessment = Assessment.objects.create(vendor=vendor, hosting_type=hosting, created_by=request.user)
             return redirect("assessment_detail", assessment_id=assessment.pk)
     return render(request, "assessments/new.html", {"hosting_choices": Assessment.HOSTING_TYPE_CHOICES})
 
@@ -399,6 +404,9 @@ def upload_evidence(request, assessment_id):
         with open(dest, "wb") as out:
             for chunk in f.chunks():
                 out.write(chunk)
+        assessment.evidence_uploaded_by = request.user  # who uploaded the file
+        assessment.evidence_uploaded_at = timezone.now()
+        assessment.save(update_fields=["evidence_uploaded_by", "evidence_uploaded_at"])
         ingest_evidence_task.delay(assessment.pk, str(dest), name)
         return redirect(f"/assessments/{assessment.pk}/?upload=queued")
     return redirect(f"/assessments/{assessment.pk}/?upload=invalid")

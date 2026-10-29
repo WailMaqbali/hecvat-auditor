@@ -4,21 +4,111 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CipherSix – Sign in</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .brand { background:#8c0a20; }
+    .brand-text { color:#8c0a20; }
+    .member { border-left:3px solid #8c0a20; }
+  </style>
 </head>
-<body class="bg-light d-flex align-items-center" style="min-height:100vh">
-  <div class="card shadow-sm mx-auto" style="width:360px">
-    <div class="card-header text-white fw-bold" style="background:#8c0a20">CipherSix</div>
-    <div class="card-body">
-      {% if form.errors %}<div class="alert alert-danger py-2">Wrong username or password.</div>{% endif %}
-      <form method="post">{% csrf_token %}
-        <input type="hidden" name="next" value="{{ next }}">
-        <div class="mb-3"><label class="form-label">Username</label>
-          <input name="username" class="form-control" autofocus required></div>
-        <div class="mb-3"><label class="form-label">Password</label>
-          <input name="password" type="password" class="form-control" required></div>
-        <button class="btn w-100 text-white" style="background:#8c0a20">Sign in</button>
-      </form>
+<body class="bg-light">
+
+  <!-- sign in -->
+  <div class="container py-5">
+    <div class="text-center mb-4">
+      <h1 class="h2 fw-bold brand-text mb-1">CipherSix</h1>
+      <p class="text-muted mb-0">Private, local HECVAT vendor security auditing</p>
+    </div>
+
+    <div class="card shadow-sm mx-auto" style="max-width:360px">
+      <div class="card-header text-white fw-bold brand">Sign in</div>
+      <div class="card-body">
+        {% if form.errors %}<div class="alert alert-danger py-2">Wrong username or password.</div>{% endif %}
+        <form method="post">{% csrf_token %}
+          <input type="hidden" name="next" value="{{ next }}">
+          <div class="mb-3"><label class="form-label">Username</label>
+            <input name="username" class="form-control" autofocus required></div>
+          <div class="mb-3"><label class="form-label">Password</label>
+            <input name="password" type="password" class="form-control" required></div>
+          <button class="btn w-100 text-white brand">Sign in</button>
+        </form>
+      </div>
     </div>
   </div>
+
+  <!-- about -->
+  <div class="container pb-5" style="max-width:860px">
+    <hr class="mb-5">
+    <h2 class="h4 fw-bold brand-text mb-3">About CipherSix</h2>
+    <p>
+      CipherSix is a vendor security auditor for Murdoch University. It reads a vendor's completed
+      HECVAT, checks each answer against the evidence and Murdoch's ICT security policies, and
+      drafts a rated risk register for analyst review.
+    </p>
+
+    <div class="row g-3 my-3">
+      <div class="col-md-4"><div class="p-3 bg-white rounded shadow-sm h-100">
+        <div class="fw-bold">Assess</div>
+        <div class="small text-muted">Every HECVAT answer is judged against the vendor's evidence and Murdoch's policies.</div>
+      </div></div>
+      <div class="col-md-4"><div class="p-3 bg-white rounded shadow-sm h-100">
+        <div class="fw-bold">Rate</div>
+        <div class="small text-muted">Gaps become risks scored on Murdoch's Impact × Likelihood matrix.</div>
+      </div></div>
+      <div class="col-md-4"><div class="p-3 bg-white rounded shadow-sm h-100">
+        <div class="fw-bold">Report</div>
+        <div class="small text-muted">Word and PowerPoint reports, plus clarifying questions to send back to the vendor.</div>
+      </div></div>
+    </div>
+
+    <p class="small text-muted">
+      <strong>Your data stays local.</strong> The AI model runs on this server, so vendor documents
+      and results never leave it. All findings are AI-drafted and require analyst review.
+    </p>
+
+    <h3 class="h5 fw-bold mt-5 mb-3">The project</h3>
+    <div class="row g-3">
+      <div class="col-md-6"><div class="member ps-3">
+        <div class="small text-muted">Client</div>
+        <div class="fw-bold">Alan Fereday</div>
+      </div></div>
+      <div class="col-md-6"><div class="member ps-3">
+        <div class="small text-muted">Supervisor</div>
+        <div class="fw-bold">Peter Cole</div>
+      </div></div>
+    </div>
+
+    <h3 class="h5 fw-bold mt-5 mb-3">The team</h3>
+    <div class="row g-3">
+      <div class="col-md-6"><div class="member ps-3">
+        <div class="fw-bold">Lhayang Dechen Rinsang</div>
+        <p class="small text-muted mb-0">Role / short description</p>
+      </div></div>
+      <div class="col-md-6"><div class="member ps-3">
+        <div class="fw-bold">Efthymios Sioras</div>
+        <p class="small text-muted mb-0">Role / short description</p>
+      </div></div>
+      <div class="col-md-6"><div class="member ps-3">
+        <div class="fw-bold">Angus Mcnamara</div>
+        <p class="small text-muted mb-0">Role / short description</p>
+      </div></div>
+      <div class="col-md-6"><div class="member ps-3">
+        <div class="fw-bold">Sonam Tashi Kheauden</div>
+        <p class="small text-muted mb-0">Role / short description</p>
+      </div></div>
+      <div class="col-md-6"><div class="member ps-3">
+        <div class="fw-bold">Hasib Sarvari</div>
+        <p class="small text-muted mb-0">Role / short description</p>
+      </div></div>
+      <div class="col-md-6"><div class="member ps-3">
+        <div class="fw-bold">Wail Al Maqbali</div>
+        <p class="small text-muted mb-0">Role / short description</p>
+      </div></div>
+    </div>
+
+    <p class="small text-muted text-center mt-5 mb-0">
+      Built for Murdoch University as part of ICT302 · 2026
+    </p>
+  </div>
+
 </body>
 </html>

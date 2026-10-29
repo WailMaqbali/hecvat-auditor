@@ -1,5 +1,6 @@
 # assessments/models.py
 
+from django.conf import settings
 from django.db import models
 from pgvector.django import VectorField
 
@@ -80,6 +81,13 @@ class Assessment(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
+
+    # Traceability: which logged-in user did what (null for rows created before this existed).
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="assessments_created")
+    run_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="assessments_run")
+    run_at = models.DateTimeField(null=True, blank=True)
+    evidence_uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="assessments_uploaded")
+    evidence_uploaded_at = models.DateTimeField(null=True, blank=True)
 
     hosting_type = models.CharField(max_length=25, choices=HOSTING_TYPE_CHOICES, blank=True)
 
@@ -230,7 +238,7 @@ class Risk(models.Model):
         ("availability", "Availability"),
         ("privacy", "Privacy"),
         ("compliance", "Compliance"),
-        ("vendor", "Vendor Risk"),
+        ("vendor", "Vendor Risk"),  # no longer produced by drafting, kept so older rows still display
     ]
 
     TREATMENT_CHOICES = [
@@ -310,6 +318,8 @@ class Risk(models.Model):
             score -= 0.15  # no evidence cited
         if any(v.policy_alignment == "misaligned" for v in verdicts):
             score += 0.10  # confirmed against a specific Murdoch clause
+        else:
+            score -= 0.30  # HECVAT-only finding: no specific Murdoch clause backs it
         return max(0.0, min(1.0, score))
 
     @property
@@ -337,6 +347,7 @@ class ClarifyingQuestion(models.Model):
     user_answer = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     answered_at = models.DateTimeField(null=True, blank=True)
+    answered_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="answers_given")  # who recorded the vendor's answer
 
     def __str__(self):
         return f"{self.assessment.vendor.name} — {self.question_text[:60]}"

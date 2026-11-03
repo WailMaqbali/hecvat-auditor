@@ -1,9 +1,15 @@
 import io
+import logging
+import os
+import re
+import tempfile
 from collections import Counter
 
 from pathlib import Path
 
 from django.conf import settings
+from django.contrib import messages
+from django.db.models import Count, Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -14,9 +20,12 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 from assessments.gaps import scope_stats
-from assessments.models import Assessment, ClarifyingQuestion, EvidenceChunk, Risk, Vendor, Verdict
+from assessments.policy_upload import ingest_policy_pdf
+from assessments.models import Assessment, ClarifyingQuestion, EvidenceChunk, InstitutionPolicy, Risk, Vendor, Verdict
 from assessments.pptx_export import build_assessment_pptx
 from assessments.tasks import ingest_evidence_task, process_answer_task, run_assessment_task
+
+logger = logging.getLogger(__name__)
 
 # Report styling: severity order + cell fill colours (match the dashboard badges)
 RATING_ORDER = {"Very High": 0, "High": 1, "Medium": 2, "Minor": 3, "Low": 4}
@@ -453,3 +462,75 @@ def export_assessment_pptx(request, assessment_id):
     )
     response["Content-Disposition"] = f'attachment; filename="risk_assessment_{assessment.pk}.pptx"'
     return response
+
+
+# ---- policy documents (add to the END of assessments/views.py) ----
+
+MAX_POLICY_BYTES = 20 * 1024 * 1024  # 20 MB is far more than any policy PDF
+
+
+def policy_list(request):
+    """List loaded policy documents, with an upload form."""
+    policies = (
+        InstitutionPolicy.objects.select_related("uploaded_by")
+        .annotate(
+            clause_count=Count("requirements"),
+            embedded_count=Count("requirements", filter=Q(requirements__embedding__isnull=False)),
+        )
+        .order_by("-is_active", "title")
+    )
+    return render(request, "assessments/policies.html", {"policies": policies})
+
+
+def upload_policy(request):
+    """Accept a policy PDF, parse it, save its clauses and embed them."""
+    if request.method != "POST":
+        return redirect("policy_list")
+    f = request.FILES.get("policy_file")
+    if not f or not f.name.lower().endswith(".pdf"):
+        messages.error(request, "Please choose a PDF file.")
+        return redirect("policy_list")
+    if f.size > MAX_POLICY_BYTES:
+        messages.error(request, "That file is too large (limit 20 MB).")
+        return redirect("policy_list")
+    if f.read(5) != b"%PDF-":
+        messages.error(request, "That file does not look like a real PDF.")
+        return redirect("policy_list")
+    f.seek(0)
+
+    name = Path(f.name).name
+    title = request.POST.get("title", "").strip() or re.sub(r"\s*\(\d+\)", "", Path(name).stem).strip()
+    version = request.POST.get("version", "").strip()
+
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+        for chunk in f.chunks():
+            tmp.write(chunk)
+    try:
+        result = ingest_policy_pdf(tmp.name, title, version, request.user, source_filename=name)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    except Exception:
+        logger.exception("Policy upload failed for %s", name)
+        messages.error(request, "Sorry, that PDF could not be processed. Nothing was saved.")
+    else:
+        messages.success(
+            request,
+            f'Loaded "{result["policy"].title}": {result["clauses"]} clauses ({result["method"]}). '
+            "It will be used by new assessments.",
+        )
+        for warning in result["warnings"]:
+            messages.warning(request, warning)
+    finally:
+        os.unlink(tmp.name)
+    return redirect("policy_list")
+
+
+def toggle_policy(request, policy_id):
+    """Switch a policy on or off. Never deletes anything."""
+    if request.method == "POST":
+        policy = get_object_or_404(InstitutionPolicy, pk=policy_id)
+        policy.is_active = not policy.is_active
+        policy.save(update_fields=["is_active"])
+        state = "on" if policy.is_active else "off"
+        messages.success(request, f'"{policy.title}" switched {state}.')
+    return redirect("policy_list")

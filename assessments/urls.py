@@ -12,4 +12,7 @@ urlpatterns = [
     path("assessments/<int:assessment_id>/risk-assessment.docx", views.export_risk_assessment, name="export_risk_assessment"),
     path("assessments/<int:assessment_id>/risk-assessment.pptx", views.export_assessment_pptx, name="export_assessment_pptx"),
     path("clarifying-questions/<int:cq_id>/answer/", views.answer_clarifying_question, name="answer_clarifying_question"),
+    path("policies/", views.policy_list, name="policy_list"),
+    path("policies/upload/", views.upload_policy, name="upload_policy"),
+    path("policies/<int:policy_id>/toggle/", views.toggle_policy, name="toggle_policy"),
 ]

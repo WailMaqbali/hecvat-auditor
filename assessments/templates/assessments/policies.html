@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Policy Documents</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root { --mu-red: #C8102E; --mu-red-dark: #8E0B21; }
+        body { background-color: #F7F7F8; }
+        h1 { color: var(--mu-red-dark); border-bottom: 3px solid var(--mu-red); padding-bottom: 12px; }
+        .btn-primary { background-color: var(--mu-red); border-color: var(--mu-red); }
+        .btn-primary:hover { background-color: var(--mu-red-dark); border-color: var(--mu-red-dark); }
+        .card { border-top: 3px solid var(--mu-red); border-radius: 4px; }
+    </style>
+</head>
+<body class="p-4">
+<div class="p-3 mb-4 text-white" style="background: linear-gradient(90deg, #8E0B21, #C8102E);">
+    <strong style="font-size: 1.3rem;">CipherSix</strong>
+    <span class="ms-2 opacity-75">HECVAT Vendor Security Assessment</span>
+</div>
+<div class="container" style="max-width: 1000px;">
+    <a href="{% url 'assessment_list' %}">&larr; All Assessments</a>
+    <h1>Policy Documents</h1>
+    <p class="text-muted">These are the policies every vendor answer is checked against. New assessments use all <strong>active</strong> policies. Assessments already completed are not changed.</p>
+
+    {% for message in messages %}
+        <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}">{{ message }}</div>
+    {% endfor %}
+
+    <form method="post" action="{% url 'upload_policy' %}" enctype="multipart/form-data" class="card p-4 mb-4">
+        {% csrf_token %}
+        <h5 class="mb-3">Add a policy document</h5>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label" for="policy_file"><strong>PDF file</strong></label>
+                <input type="file" id="policy_file" name="policy_file" accept=".pdf,application/pdf" class="form-control" required>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="title">Policy title <span class="text-muted">(optional)</span></label>
+                <input type="text" id="title" name="title" class="form-control" maxlength="255" placeholder="Taken from the file name">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label" for="version">Version <span class="text-muted">(optional)</span></label>
+                <input type="text" id="version" name="version" class="form-control" maxlength="50" placeholder="e.g. 2026">
+            </div>
+        </div>
+        <div class="mt-3">
+            <button type="submit" class="btn btn-primary">Upload and process</button>
+            <span class="text-muted small ms-2">Takes a few seconds. To replace a policy, upload the new version under a new title, then switch the old one off.</span>
+        </div>
+    </form>
+
+    <div class="card p-3">
+        <table class="table align-middle mb-0">
+            <thead>
+                <tr><th>Policy</th><th>Version</th><th class="text-end">Clauses</th><th>Added</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+            {% for p in policies %}
+                <tr {% if not p.is_active %}class="text-muted"{% endif %}>
+                    <td><strong>{{ p.title }}</strong>{% if p.source_filename %}<br><span class="small text-muted">{{ p.source_filename }}</span>{% endif %}</td>
+                    <td>{{ p.version_or_date|default:"—" }}</td>
+                    <td class="text-end">{{ p.clause_count }}{% if p.clause_count != p.embedded_count %} <span class="badge bg-warning text-dark" title="Clauses still waiting for embeddings">{{ p.embedded_count }} ready</span>{% endif %}</td>
+                    <td class="small">{% if p.uploaded_at %}{{ p.uploaded_at|date:"j M Y" }}<br>{{ p.uploaded_by.get_username|default:"" }}{% else %}Preloaded{% endif %}</td>
+                    <td>{% if p.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}</td>
+                    <td class="text-end">
+                        <form method="post" action="{% url 'toggle_policy' p.pk %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">{% if p.is_active %}Switch off{% else %}Switch on{% endif %}</button>
+                        </form>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="6" class="text-center text-muted">No policies loaded yet.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+</body>
+</html>

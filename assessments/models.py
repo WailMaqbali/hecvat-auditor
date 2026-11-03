@@ -213,6 +213,11 @@ class Verdict(models.Model):
 class InstitutionPolicy(models.Model):
     title = models.CharField(max_length=255)  # e.g. "ICT Security Policy"
     version_or_date = models.CharField(max_length=50, blank=True)
+    # Added with the policy-upload feature. Policies are switched off, never deleted.
+    is_active = models.BooleanField(default=True)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="policies_uploaded")
+    uploaded_at = models.DateTimeField(null=True, blank=True)
+    source_filename = models.CharField(max_length=255, blank=True)
 
     def __str__(self):
         return self.title

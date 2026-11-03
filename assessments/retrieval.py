@@ -77,7 +77,7 @@ def find_relevant_requirements(query_text: str, top_k: int = 5):
     """Find the InstitutionRequirements (across all policies) most similar to query_text."""
     vector = embed_text(query_text)
     return (
-        InstitutionRequirement.objects.filter(embedding__isnull=False)
+        InstitutionRequirement.objects.filter(embedding__isnull=False, policy__is_active=True)
         .annotate(distance=CosineDistance("embedding", vector))
         .order_by("distance")[:top_k]
     )

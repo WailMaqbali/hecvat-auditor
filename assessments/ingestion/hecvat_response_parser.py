@@ -10,9 +10,13 @@ a given vendor used.
 Format detection is by sheet name:
   - Lite: a single "HECVAT - Lite | Vendor Response" sheet holding every
     category stacked in one place.
-  - Full: questions spread across separate per-module sheets (START HERE,
-    Organization, Product, Infrastructure, IT Accessibility, Case-Specific,
-    AI, Privacy), matching HECVATQuestion.MODULE_CHOICES plus the START HERE tab.
+  - Full (single-sheet): a single "HECVAT - Full | Vendor Response" sheet,
+    same stacked layout as Lite. Seen in newer vendor submissions; read the
+    same way as Lite (ID, question, answer, additional info in columns A-D).
+  - Full (per-module): questions spread across separate per-module sheets
+    (START HERE, Organization, Product, Infrastructure, IT Accessibility,
+    Case-Specific, AI, Privacy), matching HECVATQuestion.MODULE_CHOICES plus
+    the START HERE tab.
 
 START HERE is read too: it holds the company questions (COMP-*) and the
 "Required Questions" (REQU-*) whose answers decide which case-specific modules
@@ -27,6 +31,9 @@ Validated against:
     sections, dedup all check out against known question structure).
   - HECVAT-Full, real completed submissions: Coursedog (v4.16) and Accredible
     (v4.1.5) both parse and produce answers in columns C/D.
+  - HECVAT-Full single-sheet layout ("HECVAT - Full | Vendor Response"):
+    NOT yet validated against a real file — check the unit count and that
+    answers appear after the first upload.
 
 Known limitations:
   - Full-format GNRL-* (and other) questions repeat across multiple module
@@ -52,7 +59,8 @@ from .base import ParsedDocument, ParsedUnit
 _ID_RE = re.compile(r"^[A-Z]{2,6}-\d{1,3}$")
 _MAX_SECTION_HEADER_LEN = 80
 
-_LITE_SHEET_PREFIXES = ("HECVAT - Lite",)
+# Single-sheet layouts: Lite and the newer single-sheet Full.
+_LITE_SHEET_PREFIXES = ("HECVAT - Lite", "HECVAT - Full")
 # Matches both the newer "HECVAT - Lite | Vendor Response" (v3.x) and the
 # older "HECVAT - Lite" (v1.x, seen in the BCSSE/HEISC template) — real
 # HECVAT template versions have used both naming conventions for what is
@@ -143,7 +151,8 @@ def parse_hecvat_xlsx(path: str) -> ParsedDocument:
     )
 
     if lite_sheet_name:
-        format_kind = "Lite"
+        # Same single-sheet layout; only the label differs
+        format_kind = "Lite" if lite_sheet_name.startswith("HECVAT - Lite") else "Full"
         raw_rows = _read_sheet_rows(wb[lite_sheet_name])
 
     elif any(name in sheet_names for name in _FULL_MODULE_SHEETS):

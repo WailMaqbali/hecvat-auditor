@@ -38,6 +38,7 @@
         <h1>HECVAT Vendor Assessments</h1>
         <div class="d-flex gap-2">
             <a href="{% url 'create_assessment' %}" class="btn btn-primary">New assessment</a>
+            <a href="{% url 'policy_list' %}" class="btn btn-outline-secondary">Policies</a>
             <!-- Django logout must be a POST -->
             <form method="post" action="{% url 'logout' %}">{% csrf_token %}
                 <button class="btn btn-outline-secondary">Log out</button>
